@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Plus,
   Trash2,
@@ -118,6 +118,52 @@ function Painel() {
     musica_ligada: false,
     volume: 0.25,
     sininho_tick: 0,
+  }
+
+  // Estado local instantâneo + canal rápido para o áudio (sem delay)
+  const [musicaLocal, setMusicaLocal] = useState(estadoTv.musica_ligada)
+  const [volumeLocal, setVolumeLocal] = useState(Number(estadoTv.volume ?? 0.25))
+  const canalRapido = useRef(null)
+  const timerVolume = useRef(null)
+
+  useEffect(() => {
+    setMusicaLocal(estadoTv.musica_ligada)
+  }, [estadoTv.musica_ligada])
+
+  useEffect(() => {
+    setVolumeLocal(Number(estadoTv.volume ?? 0.25))
+  }, [estadoTv.volume])
+
+  useEffect(() => {
+    const canal = supabase.channel('tv-controle-rapido').subscribe()
+    canalRapido.current = canal
+    return () => {
+      clearTimeout(timerVolume.current)
+      supabase.removeChannel(canal)
+    }
+  }, [])
+
+  function enviarAudioRapido(ligada, vol) {
+    const volNum = Math.max(0, Math.min(1, Number(vol)))
+    setMusicaLocal(ligada)
+    setVolumeLocal(volNum)
+
+    // 1) Envia direto para a TV em milissegundos (Broadcast)
+    canalRapido.current?.send({
+      type: 'broadcast',
+      event: 'audio',
+      payload: {
+        musica_ligada: ligada,
+        volume: volNum,
+        tela: estadoTv.tela,
+      },
+    })
+
+    // 2) Salva no banco de dados sem enfileirar requisições
+    clearTimeout(timerVolume.current)
+    timerVolume.current = setTimeout(() => {
+      comandoTv({ musica_ligada: ligada, volume: volNum })
+    }, 150)
   }
 
   // Aba ativa: 'carta' | 'resenha' | 'escrever'
@@ -404,9 +450,9 @@ function Painel() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2 rounded-xl bg-white/10 px-2.5 py-1">
             <button
-              onClick={() => comandoTv({ musica_ligada: !estadoTv.musica_ligada })}
+              onClick={() => enviarAudioRapido(!musicaLocal, volumeLocal)}
               className={`botao px-2.5 py-1 text-xs ${
-                estadoTv.musica_ligada ? 'bg-emerald-700' : 'bg-white/15'
+                musicaLocal ? 'bg-emerald-700' : 'bg-white/15'
               }`}
             >
               <Music size={15} /> Música na TV
@@ -416,13 +462,13 @@ function Painel() {
               min="0"
               max="1"
               step="0.05"
-              value={Number(estadoTv.volume ?? 0.25)}
-              onChange={(e) => comandoTv({ volume: Number(e.target.value) })}
+              value={volumeLocal}
+              onChange={(e) => enviarAudioRapido(musicaLocal, Number(e.target.value))}
               aria-label="Volume da música na TV"
               className="h-1.5 w-16 cursor-pointer accent-ouro sm:w-20"
             />
             <span className="w-8 text-right text-xs font-bold tabular-nums">
-              {Math.round(Number(estadoTv.volume ?? 0.25) * 100)}%
+              {Math.round(volumeLocal * 100)}%
             </span>
           </div>
           <button
