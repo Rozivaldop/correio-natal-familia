@@ -9,7 +9,7 @@ body { @apply bg-noite text-neve font-texto; }
 .floco { position: fixed; top: -2rem; pointer-events: none; animation: cair linear infinite; }
 @keyframes cair { to { transform: translate(4vw, 110vh); } }
 
-/* --- Envelope 3D: carta saindo REALMENTE de dentro --- */
+/* --- Envelope 3D: carta saindo REALMENTE de dentro e expandindo após o envelope sair --- */
 @keyframes env-entrar {
   0% { transform: translate(-50%, -44%) scale(0.85); opacity: 0; }
   100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
@@ -28,15 +28,16 @@ body { @apply bg-noite text-neve font-texto; }
 }
 
 @keyframes env-carta-subir {
-  0% { transform: translateY(20vh) scale(0.35); opacity: 0; }
+  0% { transform: translateY(18vh) scale(0.32); opacity: 0; }
   15% { opacity: 1; }
-  55% { transform: translateY(-20vh) scale(0.42); opacity: 1; }
+  50% { transform: translateY(-18vh) scale(0.45); opacity: 1; }
+  70% { transform: translateY(-10vh) scale(0.55); opacity: 1; }
   100% { transform: translateY(0) scale(1); opacity: 1; }
 }
 
 @keyframes env-sair {
   0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, 38vh) scale(0.85); visibility: hidden; pointer-events: none; }
+  100% { opacity: 0; transform: translate(-50%, 42vh) scale(0.85); visibility: hidden; pointer-events: none; }
 }
 
 @keyframes carta-ficar-frente {
@@ -56,13 +57,13 @@ body { @apply bg-noite text-neve font-texto; }
   position: fixed;
   left: 50%;
   top: 50%;
-  width: min(64vh, 88vw);
-  height: min(42vh, 58vw);
+  width: min(82vh, 92vw);
+  height: min(48vh, 60vw);
   perspective: 1200px;
   transform: translate(-50%, -50%);
   animation:
     env-entrar 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards,
-    env-sair 0.65s ease-in 1.95s forwards;
+    env-sair 0.55s ease-in 1.55s forwards;
 }
 
 .env-fundo {
@@ -79,7 +80,7 @@ body { @apply bg-noite text-neve font-texto; }
   height: 55%;
   transform-origin: top center;
   clip-path: polygon(0 0, 100% 0, 50% 100%);
-  animation: env-abrir-aba 0.75s cubic-bezier(0.4, 0, 0.2, 1) 0.35s forwards;
+  animation: env-abrir-aba 0.7s cubic-bezier(0.4, 0, 0.2, 1) 0.3s forwards;
 }
 
 .env-frente {
@@ -94,7 +95,7 @@ body { @apply bg-noite text-neve font-texto; }
   left: 50%;
   top: 48%;
   transform: translate(-50%, -50%);
-  animation: env-selo-sumir 0.3s ease forwards 0.45s;
+  animation: env-selo-sumir 0.3s ease forwards 0.4s;
 }
 
 .carta-revelar-tv {
@@ -102,6 +103,6 @@ body { @apply bg-noite text-neve font-texto; }
   z-index: 20;
   opacity: 0;
   animation:
-    env-carta-subir 1.45s cubic-bezier(0.22, 1, 0.36, 1) 0.85s forwards,
-    carta-ficar-frente 0.01s linear 1.85s forwards;
+    env-carta-subir 1.7s cubic-bezier(0.22, 1, 0.36, 1) 0.75s forwards,
+    carta-ficar-frente 0.01s linear 1.7s forwards;
 }
