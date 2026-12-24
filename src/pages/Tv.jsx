@@ -536,35 +536,52 @@ function TelaTv() {
 
   const audioCtx = useRef(null)
   const musicaAudio = useRef(null)
+  const telaAtualRef = useRef(estado.tela)
   const [audioAtivado, setAudioAtivado] = useState(false)
   const ultimoTick = useRef(estado.sininho_tick)
 
-  function ativarAudioTv() {
-    garantirAudioCtx(audioCtx)
-    setAudioAtivado(true)
-    if (estado.musica_ligada && musicaAudio.current) {
-      musicaAudio.current.play().catch(() => {})
-    }
-  }
+  telaAtualRef.current = estado.tela
 
-  // Música controlada pelo tablet; no pódio (ranking) reduz automaticamente para 15% para destacar os tambores
-  useEffect(() => {
+  // Aplica volume e play/pause imediatamente no elemento <audio>
+  function aplicarAudio(ligada, volumeBase, tela) {
     if (!musicaAudio.current) {
       musicaAudio.current = new Audio('/natal.mp3')
       musicaAudio.current.loop = true
     }
-    const volumeBase = Number(estado.volume ?? 0.25)
-    musicaAudio.current.volume = estado.tela === 'ranking' ? volumeBase * 0.15 : volumeBase
+    const base = Math.max(0, Math.min(1, Number(volumeBase ?? 0.25)))
+    const reduzir = tela === 'ranking' || tela === 'carta'
+    musicaAudio.current.volume = reduzir ? base * 0.15 : base
 
-    if (estado.musica_ligada) {
+    if (ligada) {
       musicaAudio.current.play().catch(() => {})
     } else {
       musicaAudio.current.pause()
     }
+  }
+
+  function ativarAudioTv() {
+    garantirAudioCtx(audioCtx)
+    setAudioAtivado(true)
+    aplicarAudio(estado.musica_ligada, estado.volume, estado.tela)
+  }
+
+  // Sincronização principal via tabela tv_estado
+  useEffect(() => {
+    aplicarAudio(estado.musica_ligada, estado.volume, estado.tela)
   }, [estado.musica_ligada, estado.volume, estado.tela])
 
+  // Canal de broadcast ultra-rápido (elimina delay ao silenciar ou mexer no volume)
   useEffect(() => {
+    const canal = supabase
+      .channel('tv-controle-rapido')
+      .on('broadcast', { event: 'audio' }, ({ payload }) => {
+        if (!payload) return
+        aplicarAudio(payload.musica_ligada, payload.volume, payload.tela ?? telaAtualRef.current)
+      })
+      .subscribe()
+
     return () => {
+      supabase.removeChannel(canal)
       musicaAudio.current?.pause()
     }
   }, [])
