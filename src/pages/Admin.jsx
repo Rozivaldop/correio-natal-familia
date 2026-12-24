@@ -23,6 +23,7 @@ import {
   Bell,
   Send,
   PenLine,
+  BookOpen,
 } from 'lucide-react'
 import { supabase, useAoVivo, buscarParticipantes, nomeDe } from '../supabaseClient'
 import Carta, { MODELOS } from '../Carta'
@@ -41,6 +42,13 @@ const normalizar = (t) =>
     .replace(/\p{Diacritic}/gu, '')
     .trim()
     .toLowerCase()
+
+const escaparHtml = (str) =>
+  String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
 
 export default function Admin() {
   const [sessao, setSessao] = useState(undefined)
@@ -148,7 +156,6 @@ function Painel() {
     setMusicaLocal(ligada)
     setVolumeLocal(volNum)
 
-    // 1) Envia direto para a TV em milissegundos (Broadcast)
     canalRapido.current?.send({
       type: 'broadcast',
       event: 'audio',
@@ -159,11 +166,94 @@ function Painel() {
       },
     })
 
-    // 2) Salva no banco de dados sem enfileirar requisições
     clearTimeout(timerVolume.current)
     timerVolume.current = setTimeout(() => {
       comandoTv({ musica_ligada: ligada, volume: volNum })
     }, 150)
+  }
+
+  function tocarSomNaTv(tipo) {
+    canalRapido.current?.send({
+      type: 'broadcast',
+      event: 'som',
+      payload: { tipo },
+    })
+  }
+
+  function exportarAlbumNatal() {
+    if (!todasMensagens.length) {
+      setAviso('Ainda não há mensagens para gerar o Álbum.')
+      return
+    }
+    const porPessoa = {}
+    for (const c of todasMensagens) {
+      const pessoa = nomeDe(c.participantes) || 'Sem destinatário'
+      if (!porPessoa[pessoa]) porPessoa[pessoa] = []
+      porPessoa[pessoa].push(c)
+    }
+
+    const secoes = Object.entries(porPessoa)
+      .sort(([a], [b]) => a.localeCompare(b, 'pt-BR'))
+      .map(([pessoa, lista]) => {
+        const cards = lista
+          .map((c) => {
+            const ehRes = c.tipo === 'resenha'
+            const de = ehRes ? 'Anônimo (Resenha)' : c.remetente || 'Com carinho (Anônimo)'
+            const tag = ehRes
+              ? `<span class="tag res">🔥 ${escaparHtml(c.categoria || 'Resenha')}</span>`
+              : `<span class="tag car">💌 Cartinha</span>`
+            return `
+              <article class="card ${ehRes ? 'card-res' : ''}">
+                <div class="meta">${tag} <span>De: <b>${escaparHtml(de)}</b></span></div>
+                <p class="msg">${escaparHtml(c.mensagem).replace(/\n/g, '<br>')}</p>
+              </article>
+            `
+          })
+          .join('')
+        return `<section class="pessoa"><h2>${escaparHtml(pessoa)} <span>(${lista.length})</span></h2>${cards}</section>`
+      })
+      .join('')
+
+    const html = `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Álbum do Natal 2026</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; background: #faf7f2; color: #1f1b16; margin: 0; padding: 32px; }
+  header { text-align: center; margin-bottom: 36px; border-bottom: 2px solid #d4a33b; padding-bottom: 16px; }
+  h1 { margin: 0; color: #8c1d18; font-size: 32px; }
+  header p { margin: 6px 0 0; color: #5c5347; }
+  .pessoa { max-width: 780px; margin: 0 auto 32px; page-break-inside: avoid; }
+  .pessoa h2 { color: #14452f; border-left: 5px solid #d4a33b; padding-left: 12px; font-size: 22px; }
+  .pessoa h2 span { font-size: 15px; color: #666; font-weight: normal; }
+  .card { background: #fff; border: 1px solid #e6dfd3; border-radius: 14px; padding: 14px 18px; margin-bottom: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.04); }
+  .card-res { background: #faf5ff; border-color: #d8b4fe; }
+  .meta { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #555; margin-bottom: 8px; }
+  .tag { font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: 12px; }
+  .tag.car { background: #fee2e2; color: #991b1b; }
+  .tag.res { background: #f3e8ff; color: #6b21a8; }
+  .msg { margin: 0; font-size: 15px; line-height: 1.5; }
+  @media print { body { background: #fff; padding: 12px; } }
+</style>
+</head>
+<body>
+  <header>
+    <h1>🎄 Álbum do Correio de Natal 2026</h1>
+    <p>${todasMensagens.length} mensagens trocadas pela família</p>
+  </header>
+  ${secoes}
+</body>
+</html>`
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'album-natal-2026.html'
+    a.click()
+    URL.revokeObjectURL(url)
+    setAviso('Álbum do Natal baixado! Abra o arquivo para ler ou salvar em PDF.')
   }
 
   // Aba ativa: 'carta' | 'resenha' | 'escrever'
@@ -176,13 +266,11 @@ function Painel() {
     [todasMensagens, aba]
   )
 
-  // Controle do olhinho para ocultar/mostrar o texto de cada mensagem
   const [mensagensVisiveis, setMensagensVisiveis] = useState({})
   function alternarVisibilidade(id) {
     setMensagensVisiveis((prev) => ({ ...prev, [id]: !prev[id] }))
   }
 
-  // Auditoria secreta (ver quem enviou de verdade)
   const [auditoriaAberta, setAuditoriaAberta] = useState(false)
   const [modalSenha, setModalSenha] = useState(false)
   const [senhaDigitada, setSenhaDigitada] = useState('')
@@ -433,6 +521,13 @@ function Painel() {
             <SkipForward size={16} /> Próxima na TV {totalPendentes > 0 ? `(${totalPendentes})` : ''}
           </button>
           <button
+            onClick={exportarAlbumNatal}
+            title="Baixar Álbum do Natal (HTML/PDF)"
+            className="botao bg-white/15 px-3 py-1.5 text-sm"
+          >
+            <BookOpen size={16} /> Álbum
+          </button>
+          <button
             onClick={clicarAuditoria}
             title="Modo auditoria (senha)"
             className={`botao px-2.5 py-1.5 text-sm ${
@@ -446,7 +541,7 @@ function Painel() {
           </button>
         </div>
 
-        {/* Barra de mídia da TV + Abas */}
+        {/* Barra de mídia + Soundboard + Abas */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2 rounded-xl bg-white/10 px-2.5 py-1">
             <button
@@ -471,12 +566,37 @@ function Painel() {
               {Math.round(volumeLocal * 100)}%
             </span>
           </div>
-          <button
-            onClick={() => comandoTv({ sininho_tick: Date.now() })}
-            className="botao bg-white/15 px-3 py-1.5 text-xs"
-          >
-            <Bell size={15} /> Sininho
-          </button>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => tocarSomNaTv('sininho')}
+              className="botao bg-white/15 px-2.5 py-1.5 text-xs"
+              title="Tocar sininho na TV"
+            >
+              <Bell size={14} /> Sininho
+            </button>
+            <button
+              onClick={() => tocarSomNaTv('tambores')}
+              className="botao bg-white/15 px-2.5 py-1.5 text-xs"
+              title="Rufar tambores na TV"
+            >
+              🥁 Tambores
+            </button>
+            <button
+              onClick={() => tocarSomNaTv('aplausos')}
+              className="botao bg-white/15 px-2.5 py-1.5 text-xs"
+              title="Tocar aplausos na TV"
+            >
+              👏 Aplausos
+            </button>
+            <button
+              onClick={() => tocarSomNaTv('buzina')}
+              className="botao bg-purple-700/70 px-2.5 py-1.5 text-xs"
+              title="Buzina da zoeira na TV"
+            >
+              📣 Buzina
+            </button>
+          </div>
 
           <div className="ml-auto flex gap-1.5 rounded-xl bg-black/25 p-1">
             <button
@@ -520,7 +640,6 @@ function Painel() {
         {aviso && <p className="w-full rounded-xl bg-emerald-800 p-3 text-sm">{aviso}</p>}
       </header>
 
-      {/* ABA ESCREVER INTEGRADA */}
       {aba === 'escrever' ? (
         <section className="md:col-span-2">
           <AbaEscreverAdmin
@@ -861,7 +980,6 @@ function Painel() {
         </>
       )}
 
-      {/* Modal de senha da auditoria */}
       {modalSenha && (
         <div
           role="dialog"

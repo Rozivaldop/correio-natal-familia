@@ -105,6 +105,57 @@ function rufarTambores(ctx, duracao = 2.0, intensidadeMax = 0.36) {
   }
 }
 
+function aplausos(ctx) {
+  if (!ctx) return
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+  const agora = ctx.currentTime
+  const duracao = 2.6
+  const buffer = criarRuidoBranco(ctx, 0.14)
+
+  for (let i = 0; i < 42; i++) {
+    const t = agora + Math.random() * duracao
+    const src = ctx.createBufferSource()
+    src.buffer = buffer
+    const filtro = ctx.createBiquadFilter()
+    filtro.type = 'bandpass'
+    filtro.frequency.value = 950 + Math.random() * 1400
+    filtro.Q.value = 1.6
+    const gain = ctx.createGain()
+    const pico = 0.04 + Math.random() * 0.08
+    gain.gain.setValueAtTime(0.0001, t)
+    gain.gain.exponentialRampToValueAtTime(pico, t + 0.008)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09 + Math.random() * 0.05)
+    src.connect(filtro).connect(gain).connect(ctx.destination)
+    src.start(t)
+    src.stop(t + 0.15)
+  }
+}
+
+function buzina(ctx) {
+  if (!ctx) return
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+  const agora = ctx.currentTime
+  ;[0, 0.28].forEach((atraso) => {
+    const t = agora + atraso
+    ;[340, 425].forEach((freq) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sawtooth'
+      osc.frequency.setValueAtTime(freq, t)
+      const filtro = ctx.createBiquadFilter()
+      filtro.type = 'lowpass'
+      filtro.frequency.value = 1400
+      gain.gain.setValueAtTime(0.0001, t)
+      gain.gain.exponentialRampToValueAtTime(0.14, t + 0.02)
+      gain.gain.setValueAtTime(0.12, t + 0.18)
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24)
+      osc.connect(filtro).connect(gain).connect(ctx.destination)
+      osc.start(t)
+      osc.stop(t + 0.26)
+    })
+  })
+}
+
 function impactoPodio(ctx, nivel = 3) {
   if (!ctx) return
   if (ctx.state === 'suspended') ctx.resume().catch(() => {})
@@ -156,6 +207,35 @@ function impactoPodio(ctx, nivel = 3) {
     osc.start(t)
     osc.stop(t + (nivel === 1 ? 1.45 : 0.85))
   })
+}
+
+function ReacoesFlutuantes({ reacoes }) {
+  if (!reacoes.length) return null
+  return (
+    <div aria-hidden className="pointer-events-none fixed inset-0 z-40 overflow-hidden">
+      <style>{`
+        @keyframes reacao-subir {
+          0% { transform: translateY(0) scale(0.7); opacity: 0; }
+          15% { opacity: 1; transform: translateY(-10vh) scale(1.15); }
+          85% { opacity: 0.9; }
+          100% { transform: translateY(-88vh) scale(1); opacity: 0; }
+        }
+      `}</style>
+      {reacoes.map((r) => (
+        <span
+          key={r.id}
+          className="fixed bottom-4 select-none drop-shadow-2xl"
+          style={{
+            left: `${r.left}%`,
+            fontSize: `${r.tamanho}rem`,
+            animation: `reacao-subir ${r.duracao}s ease-out forwards`,
+          }}
+        >
+          {r.emoji}
+        </span>
+      ))}
+    </div>
+  )
 }
 
 function Neve() {
@@ -260,8 +340,97 @@ function Confetes({ quantidade = 50, intenso = false }) {
   )
 }
 
+// --- TELÃO DE ESPERA VIVO ---
+function TelaEsperaViva({ cartas, botoesDiscretos, reacoes }) {
+  const [slide, setSlide] = useState(0)
+
+  const totalCartinhas = cartas.filter((c) => c.tipo !== 'resenha').length
+  const totalResenhas = cartas.filter((c) => c.tipo === 'resenha').length
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setSlide((s) => (s + 1) % 3)
+    }, 7000)
+    return () => clearInterval(timer)
+  }, [])
+
+  return (
+    <main className="relative flex h-screen flex-col items-center justify-center overflow-hidden p-6 text-center">
+      <Neve />
+      <ReacoesFlutuantes reacoes={reacoes} />
+
+      <div className="relative z-10 max-w-4xl space-y-6 transition-all duration-500">
+        {slide === 0 && (
+          <div className="space-y-5">
+            <p className="text-7xl">🎄</p>
+            <h1 className="font-titulo text-6xl text-ouro md:text-8xl">Feliz Natal, Família!</h1>
+            <p className="text-2xl text-neve/85">Já já teremos mais cartinhas e resenhas…</p>
+          </div>
+        )}
+
+        {slide === 1 && (
+          <div className="space-y-6">
+            <p className="text-xs font-black uppercase tracking-[0.35em] text-ouro/85">
+              📊 Placar da Noite
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-6">
+              <div className="min-w-[210px] rounded-3xl border border-ouro/40 bg-black/35 px-8 py-6 backdrop-blur">
+                <p className="text-5xl font-black text-ouro">{totalCartinhas}</p>
+                <p className="mt-1 text-sm font-bold uppercase tracking-widest text-neve/80">
+                  {totalCartinhas === 1 ? 'Cartinha' : 'Cartinhas'}
+                </p>
+              </div>
+              <div className="min-w-[210px] rounded-3xl border border-amber-400/40 bg-purple-950/45 px-8 py-6 backdrop-blur">
+                <p className="text-5xl font-black text-amber-300">{totalResenhas}</p>
+                <p className="mt-1 text-sm font-bold uppercase tracking-widest text-purple-100/80">
+                  {totalResenhas === 1 ? 'Resenha' : 'Resenhas'}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {slide === 2 && (
+          <div className="space-y-4">
+            <p className="text-6xl">📱✨</p>
+            <h2 className="font-titulo text-5xl text-ouro md:text-7xl">Mande a sua agora!</h2>
+            <p className="text-xl text-neve/85 md:text-2xl">
+              Escaneie o QR Code no canto da tela e reaja ao vivo com emojis!
+            </p>
+          </div>
+        )}
+
+        {/* Indicador de slide */}
+        <div className="flex justify-center gap-2 pt-2">
+          {[0, 1, 2].map((i) => (
+            <span
+              key={i}
+              className={`h-2 rounded-full transition-all ${
+                slide === i ? 'w-8 bg-ouro' : 'w-2 bg-white/30'
+              }`}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Mini QR Code discreto no canto inferior esquerdo */}
+      <div className="fixed bottom-4 left-4 z-30 flex items-center gap-3 rounded-2xl border border-ouro/40 bg-black/50 p-2.5 pr-4 backdrop-blur">
+        <div className="rounded-lg bg-white p-1">
+          <QRCodeSVG value={`${window.location.origin}/enviar`} size={64} marginSize={1} />
+        </div>
+        <div className="text-left text-xs leading-tight text-neve/90">
+          <p className="font-black text-ouro">Envie sua carta</p>
+          <p className="text-[11px] opacity-80">ou reaja ao vivo!</p>
+        </div>
+      </div>
+
+      {botoesDiscretos}
+    </main>
+  )
+}
+
 // --- TELA EXCLUSIVA DA RESENHA: O ALVO DA NOITE ---
-function TelaAlvoResenha({ filtradas, participantes, botoesDiscretos, audioCtx }) {
+function TelaAlvoResenha({ filtradas, participantes, botoesDiscretos, audioCtx, reacoes }) {
   const [etapa, setEtapa] = useState(0)
 
   const { top3, resto } = useMemo(() => {
@@ -271,7 +440,7 @@ function TelaAlvoResenha({ filtradas, participantes, botoesDiscretos, audioCtx }
     }
     const ranking = participantes
       .map((p) => ({ ...p, total: contagem[p.id] || 0 }))
-      .filter((p) => p.total > 0) // Só entra quem recebeu pelo menos 1 zoeira
+      .filter((p) => p.total > 0)
       .sort((a, b) => b.total - a.total)
     return {
       top3: ranking.slice(0, 3),
@@ -337,11 +506,11 @@ function TelaAlvoResenha({ filtradas, participantes, botoesDiscretos, audioCtx }
       }}
     >
       <Faiscas />
+      <ReacoesFlutuantes reacoes={reacoes} />
       {etapa >= 5 && <Confetes key="conf-alvo-ouro" quantidade={110} intenso />}
       {etapa === 3 && <Confetes key="conf-alvo-prata" quantidade={40} />}
       {etapa === 1 && <Confetes key="conf-alvo-bronze" quantidade={30} />}
 
-      {/* Cabeçalho */}
       <div className="relative z-10 max-w-4xl space-y-1">
         <p className="text-xs font-black uppercase tracking-[0.35em] text-amber-300">
           🎯 Ranking Oficial da Zoeira • 2026
@@ -356,7 +525,6 @@ function TelaAlvoResenha({ filtradas, participantes, botoesDiscretos, audioCtx }
         </p>
       </div>
 
-      {/* Palco central: 1º Lugar (O Alvo da Noite) */}
       <div className="relative z-10 flex w-full max-w-5xl flex-1 flex-col items-center justify-center gap-5 py-2">
         {bannerTexto && (
           <div className="podio-suspense rounded-2xl border border-amber-400/60 bg-black/55 px-6 py-2.5 backdrop-blur">
@@ -368,7 +536,6 @@ function TelaAlvoResenha({ filtradas, participantes, botoesDiscretos, audioCtx }
 
         {p1 && etapa >= 5 ? (
           <div className="podio-revelar relative flex w-full max-w-xl flex-col items-center rounded-[2.2rem] border-4 border-amber-400 bg-gradient-to-b from-purple-900/85 via-fuchsia-950/85 to-black/90 px-8 py-7 shadow-[0_0_80px_rgba(250,204,21,0.35)] backdrop-blur">
-            {/* Mira decorativa no topo */}
             <div className="absolute -top-7 flex h-14 w-14 items-center justify-center rounded-full border-4 border-amber-400 bg-purple-950 text-3xl shadow-xl">
               🎯
             </div>
@@ -396,9 +563,7 @@ function TelaAlvoResenha({ filtradas, participantes, botoesDiscretos, audioCtx }
           </div>
         )}
 
-        {/* Placar de Sobreviventes (2º e 3º lugar) */}
         <div className="grid w-full max-w-4xl grid-cols-1 gap-3 md:grid-cols-2">
-          {/* 2º Lugar */}
           {p2 ? (
             etapa >= 3 ? (
               <div className="podio-revelar flex items-center justify-between gap-4 rounded-2xl border-2 border-fuchsia-400/70 bg-black/55 px-5 py-3.5 text-left shadow-xl backdrop-blur">
@@ -425,7 +590,6 @@ function TelaAlvoResenha({ filtradas, participantes, botoesDiscretos, audioCtx }
             )
           ) : null}
 
-          {/* 3º Lugar */}
           {p3 ? (
             etapa >= 1 ? (
               <div className="podio-revelar flex items-center justify-between gap-4 rounded-2xl border-2 border-purple-400/60 bg-black/55 px-5 py-3.5 text-left shadow-xl backdrop-blur">
@@ -453,7 +617,6 @@ function TelaAlvoResenha({ filtradas, participantes, botoesDiscretos, audioCtx }
           ) : null}
         </div>
 
-        {/* Restante */}
         {etapa >= 5 && resto.length > 0 && (
           <div className="flex flex-wrap justify-center gap-2 pt-1">
             {resto.map((p, i) => (
@@ -468,7 +631,6 @@ function TelaAlvoResenha({ filtradas, participantes, botoesDiscretos, audioCtx }
         )}
       </div>
 
-      {/* Controles discretos */}
       <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 opacity-40 transition hover:opacity-100">
         {etapa < 5 ? (
           <button
@@ -499,7 +661,7 @@ function TelaAlvoResenha({ filtradas, participantes, botoesDiscretos, audioCtx }
 }
 
 // --- TELA DAS CARTINHAS: PÓDIO DO CORREIO DE NATAL ---
-function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audioCtx }) {
+function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audioCtx, reacoes }) {
   if (ehResenha) {
     return (
       <TelaAlvoResenha
@@ -507,6 +669,7 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
         participantes={participantes}
         botoesDiscretos={botoesDiscretos}
         audioCtx={audioCtx}
+        reacoes={reacoes}
       />
     )
   }
@@ -517,11 +680,12 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
       participantes={participantes}
       botoesDiscretos={botoesDiscretos}
       audioCtx={audioCtx}
+      reacoes={reacoes}
     />
   )
 }
 
-function TelaPodioCartas({ filtradas, participantes, botoesDiscretos, audioCtx }) {
+function TelaPodioCartas({ filtradas, participantes, botoesDiscretos, audioCtx, reacoes }) {
   const [etapa, setEtapa] = useState(0)
 
   const { top3, resto } = useMemo(() => {
@@ -583,6 +747,7 @@ function TelaPodioCartas({ filtradas, participantes, botoesDiscretos, audioCtx }
   return (
     <main className="relative flex h-screen flex-col items-center justify-between overflow-hidden px-4 py-6 text-center">
       <Neve />
+      <ReacoesFlutuantes reacoes={reacoes} />
       {etapa >= 5 && <Confetes key="conf-ouro-cartas" quantidade={110} intenso />}
       {etapa === 3 && <Confetes key="conf-prata-cartas" quantidade={40} />}
       {etapa === 1 && <Confetes key="conf-bronze-cartas" quantidade={30} />}
@@ -611,7 +776,6 @@ function TelaPodioCartas({ filtradas, participantes, botoesDiscretos, audioCtx }
         )}
 
         <div className="grid w-full grid-cols-1 items-end gap-4 md:grid-cols-3 md:gap-5">
-          {/* 2º LUGAR */}
           <div className="order-2 md:order-1">
             {p2 && etapa >= 3 ? (
               <div className="podio-revelar flex flex-col items-center rounded-3xl border-2 border-slate-200/70 bg-gradient-to-b from-slate-200/25 via-slate-500/15 to-black/50 p-5 shadow-2xl backdrop-blur md:min-h-[260px] md:justify-between">
@@ -641,7 +805,6 @@ function TelaPodioCartas({ filtradas, participantes, botoesDiscretos, audioCtx }
             )}
           </div>
 
-          {/* 1º LUGAR */}
           <div className="order-1 md:order-2">
             {p1 && etapa >= 5 ? (
               <div className="podio-revelar podio-ouro-vivo flex flex-col items-center rounded-3xl border-4 border-ouro bg-gradient-to-b from-amber-300/35 via-yellow-600/20 to-black/60 p-6 shadow-2xl backdrop-blur md:min-h-[340px] md:justify-between">
@@ -671,7 +834,6 @@ function TelaPodioCartas({ filtradas, participantes, botoesDiscretos, audioCtx }
             )}
           </div>
 
-          {/* 3º LUGAR */}
           <div className="order-3">
             {p3 && etapa >= 1 ? (
               <div className="podio-revelar flex flex-col items-center rounded-3xl border-2 border-amber-600/70 bg-gradient-to-b from-amber-700/30 via-orange-950/30 to-black/50 p-5 shadow-2xl backdrop-blur md:min-h-[225px] md:justify-between">
@@ -809,11 +971,11 @@ function TelaTv() {
   const musicaAudio = useRef(null)
   const telaAtualRef = useRef(estado.tela)
   const [audioAtivado, setAudioAtivado] = useState(false)
+  const [reacoes, setReacoes] = useState([])
   const ultimoTick = useRef(estado.sininho_tick)
 
   telaAtualRef.current = estado.tela
 
-  // Aplica volume e play/pause imediatamente no elemento <audio>
   function aplicarAudio(ligada, volumeBase, tela) {
     if (!musicaAudio.current) {
       musicaAudio.current = new Audio('/natal.mp3')
@@ -836,18 +998,40 @@ function TelaTv() {
     aplicarAudio(estado.musica_ligada, estado.volume, estado.tela)
   }
 
-  // Sincronização principal via tabela tv_estado
   useEffect(() => {
     aplicarAudio(estado.musica_ligada, estado.volume, estado.tela)
   }, [estado.musica_ligada, estado.volume, estado.tela])
 
-  // Canal de broadcast ultra-rápido (elimina delay ao silenciar ou mexer no volume)
+  // Canal de broadcast ultra-rápido: áudio + soundboard + reações ao vivo
   useEffect(() => {
     const canal = supabase
       .channel('tv-controle-rapido')
       .on('broadcast', { event: 'audio' }, ({ payload }) => {
         if (!payload) return
         aplicarAudio(payload.musica_ligada, payload.volume, payload.tela ?? telaAtualRef.current)
+      })
+      .on('broadcast', { event: 'som' }, ({ payload }) => {
+        const ctx = garantirAudioCtx(audioCtx)
+        if (!ctx || !payload?.tipo) return
+        if (payload.tipo === 'sininho') sininho(ctx)
+        else if (payload.tipo === 'tambores') rufarTambores(ctx, 2.2, 0.36)
+        else if (payload.tipo === 'aplausos') aplausos(ctx)
+        else if (payload.tipo === 'buzina') buzina(ctx)
+      })
+      .on('broadcast', { event: 'reacao' }, ({ payload }) => {
+        if (!payload?.emoji) return
+        const id = `${Date.now()}-${Math.random()}`
+        const nova = {
+          id,
+          emoji: payload.emoji,
+          left: 10 + Math.random() * 80,
+          tamanho: 2.2 + Math.random() * 1.6,
+          duracao: 3 + Math.random() * 1.5,
+        }
+        setReacoes((prev) => [...prev.slice(-24), nova])
+        setTimeout(() => {
+          setReacoes((prev) => prev.filter((r) => r.id !== id))
+        }, 4800)
       })
       .subscribe()
 
@@ -897,6 +1081,7 @@ function TelaTv() {
     return (
       <main className="relative flex h-screen flex-col items-center justify-center overflow-hidden p-[3vh]">
         <Neve />
+        <ReacoesFlutuantes reacoes={reacoes} />
         <div className="relative z-10 grid w-full max-w-7xl grid-cols-1 items-center gap-[5vw] md:grid-cols-[auto_1fr]">
           <div className="mx-auto rounded-3xl border-[1.5vh] border-baga bg-white p-[3vh] shadow-2xl">
             <QRCodeSVG
@@ -940,6 +1125,7 @@ function TelaTv() {
         participantes={participantes}
         botoesDiscretos={botoesDiscretos}
         audioCtx={audioCtx}
+        reacoes={reacoes}
       />
     )
   }
@@ -956,6 +1142,7 @@ function TelaTv() {
       return (
         <main className="relative flex h-screen items-center justify-center overflow-hidden px-4 py-[4vh]">
           <Neve />
+          <ReacoesFlutuantes reacoes={reacoes} />
           <Confetes key={`conf-${chaveAnim}`} />
           <div key={chaveAnim} className="env-cena">
             <div aria-hidden className="env-camada" style={{ zIndex: 10 }}>
@@ -1009,18 +1196,5 @@ function TelaTv() {
     }
   }
 
-  return (
-    <main className="relative flex h-screen flex-col items-center justify-center overflow-hidden p-6 text-center">
-      <Neve />
-      <div className="relative z-10 space-y-5">
-        <p className="text-7xl">🎄</p>
-        <h1 className="font-titulo text-6xl text-ouro md:text-8xl">Feliz Natal, Família!</h1>
-        <p className="text-2xl text-neve/85">Já já teremos mais cartinhas e resenhas…</p>
-        <p className="text-sm uppercase tracking-[0.25em] text-ouro/80">
-          {cartas.length} {cartas.length === 1 ? 'mensagem recebida' : 'mensagens recebidas'}
-        </p>
-      </div>
-      {botoesDiscretos}
-    </main>
-  )
+  return <TelaEsperaViva cartas={cartas} botoesDiscretos={botoesDiscretos} reacoes={reacoes} />
 }

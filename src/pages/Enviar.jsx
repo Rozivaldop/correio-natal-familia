@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Search, Send, CheckCircle2, UserCheck, Flame, Mail } from 'lucide-react'
 import { supabase, useAoVivo, buscarParticipantes, nomeDe } from '../supabaseClient'
 import Carta, { MODELOS } from '../Carta'
@@ -6,6 +6,7 @@ import Resenha, { CATEGORIAS_RESENHA } from '../Resenha'
 
 const CHAVE_MEU_NOME = 'correio_natal_meu_nome'
 const CHAVE_MEU_ID = 'correio_natal_meu_id'
+const EMOJIS_REACAO = ['😂', '🔥', '❤️', '👏', '😱']
 
 const normalizar = (t) =>
   (t || '')
@@ -17,14 +18,12 @@ const normalizar = (t) =>
 export default function Enviar() {
   const participantes = useAoVivo('participantes', buscarParticipantes)
 
-  // Identificação automática de quem leu o QR Code
   const [meuNome, setMeuNome] = useState(() => localStorage.getItem(CHAVE_MEU_NOME) || '')
   const [meuId, setMeuId] = useState(() => localStorage.getItem(CHAVE_MEU_ID) || '')
   const [nomeInput, setNomeInput] = useState('')
   const [entrando, setEntrando] = useState(false)
   const [erroCheckin, setErroCheckin] = useState('')
 
-  // Tipo de envio: 'carta' | 'resenha'
   const [tipo, setTipo] = useState('carta')
   const [categoria, setCategoria] = useState(CATEGORIAS_RESENHA[0])
 
@@ -36,6 +35,24 @@ export default function Enviar() {
   const [remetente, setRemetente] = useState('')
   const [etapa, setEtapa] = useState('form') // form | confirmar | enviando | sucesso
   const [erro, setErro] = useState('')
+
+  // Canal rápido para enviar reações ao vivo para a TV
+  const canalReacao = useRef(null)
+  useEffect(() => {
+    const canal = supabase.channel('tv-controle-rapido').subscribe()
+    canalReacao.current = canal
+    return () => {
+      supabase.removeChannel(canal)
+    }
+  }, [])
+
+  function mandarReacao(emoji) {
+    canalReacao.current?.send({
+      type: 'broadcast',
+      event: 'reacao',
+      payload: { emoji },
+    })
+  }
 
   const ehResenha = tipo === 'resenha'
   const destino = participantes?.find((p) => p.id === paraId)
@@ -130,7 +147,25 @@ export default function Enviar() {
     window.scrollTo(0, 0)
   }
 
-  // --- TELA 1: AUTO-CADASTRO (CHECK-IN) ---
+  const barraReacoes = (
+    <div className="fixed bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-ouro/40 bg-black/75 px-3 py-1.5 shadow-2xl backdrop-blur">
+      <span className="hidden text-[10px] font-bold uppercase tracking-wider text-ouro/80 sm:inline">
+        TV:
+      </span>
+      {EMOJIS_REACAO.map((emoji) => (
+        <button
+          key={emoji}
+          type="button"
+          onClick={() => mandarReacao(emoji)}
+          className="text-2xl transition active:scale-125"
+          aria-label={`Reagir com ${emoji}`}
+        >
+          {emoji}
+        </button>
+      ))}
+    </div>
+  )
+
   if (!meuNome) {
     return (
       <main className="flex min-h-screen items-center justify-center p-4">
@@ -171,7 +206,7 @@ export default function Enviar() {
 
   if (etapa === 'sucesso') {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-6 text-center">
+      <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-6 pb-24 text-center">
         <CheckCircle2 size={90} className="text-ouro" />
         <h1 className="font-titulo text-4xl">
           {ehResenha ? 'Resenha enviada!' : 'Cartinha enviada!'}
@@ -179,13 +214,13 @@ export default function Enviar() {
         <button onClick={outra} className="botao w-full max-w-sm justify-center bg-baga text-xl">
           Enviar outra mensagem
         </button>
+        {barraReacoes}
       </main>
     )
   }
 
-  // --- TELA 2: ENVIAR CARTINHA OU RESENHA ---
   return (
-    <main className="mx-auto max-w-md space-y-5 p-4 pb-10">
+    <main className="mx-auto max-w-md space-y-5 p-4 pb-24">
       <div className="space-y-1 text-center">
         <h1 className="font-titulo text-4xl text-ouro">Correio Elegante</h1>
         <p className="text-xs text-neve/75">
@@ -200,7 +235,6 @@ export default function Enviar() {
         </p>
       </div>
 
-      {/* Seletor Cartinha vs Resenha */}
       <div className="grid grid-cols-2 gap-2 rounded-2xl bg-black/25 p-1.5">
         <button
           type="button"
@@ -387,6 +421,8 @@ export default function Enviar() {
           </div>
         </div>
       )}
+
+      {barraReacoes}
     </main>
   )
 }
