@@ -59,25 +59,27 @@ function Neve() {
   )
 }
 
-function Confetes() {
+function Confetes({ quantidade = 50, intenso = false }) {
   const pecas = useMemo(() => {
-    const cores = ['#facc15', '#dc2626', '#16a34a', '#ffffff', '#f59e0b']
-    return Array.from({ length: 50 }, (_, i) => ({
+    const cores = intenso
+      ? ['#facc15', '#fbbf24', '#f59e0b', '#dc2626', '#16a34a', '#ffffff', '#a855f7']
+      : ['#facc15', '#dc2626', '#16a34a', '#ffffff', '#f59e0b']
+    return Array.from({ length: quantidade }, (_, i) => ({
       left: `${Math.random() * 100}%`,
       backgroundColor: cores[i % cores.length],
-      width: `${6 + Math.random() * 8}px`,
-      height: `${10 + Math.random() * 12}px`,
-      animationDuration: `${2.2 + Math.random() * 2.5}s`,
-      animationDelay: `${Math.random() * 0.4}s`,
+      width: `${(intenso ? 7 : 6) + Math.random() * 9}px`,
+      height: `${(intenso ? 12 : 10) + Math.random() * 12}px`,
+      animationDuration: `${(intenso ? 1.9 : 2.2) + Math.random() * 2.5}s`,
+      animationDelay: `${Math.random() * 0.5}s`,
       transform: `rotate(${Math.random() * 360}deg)`,
     }))
-  }, [])
+  }, [quantidade, intenso])
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 z-30 overflow-hidden">
       <style>{`
         @keyframes confete-cair {
           0% { transform: translateY(-10vh) rotate(0deg); opacity: 1; }
-          100% { transform: translateY(110vh) rotate(720deg); opacity: 0.2; }
+          100% { transform: translateY(110vh) rotate(720deg); opacity: 0.15; }
         }
       `}</style>
       {pecas.map((p, i) => (
@@ -94,6 +96,250 @@ function Confetes() {
         />
       ))}
     </div>
+  )
+}
+
+function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos }) {
+  // Etapas: 0 = abertura suspense, 1 = revela 3º, 2 = suspense pro 2º, 3 = revela 2º, 4 = suspense pro 1º, 5 = revela 1º!
+  const [etapa, setEtapa] = useState(0)
+
+  const { top3, resto } = useMemo(() => {
+    const contagem = {}
+    for (const c of filtradas) {
+      contagem[c.destinatario_id] = (contagem[c.destinatario_id] || 0) + 1
+    }
+    const ranking = participantes
+      .map((p) => ({ ...p, total: contagem[p.id] || 0 }))
+      .sort((a, b) => b.total - a.total)
+    return {
+      top3: ranking.slice(0, 3),
+      resto: ranking.slice(3).filter((p) => p.total > 0),
+    }
+  }, [filtradas, participantes])
+
+  // Reinicia a cerimônia se mudar entre Cartinhas e Resenha
+  useEffect(() => {
+    setEtapa(0)
+  }, [ehResenha])
+
+  // Linha do tempo automática de suspense
+  useEffect(() => {
+    const tempos = [
+      setTimeout(() => setEtapa(1), 2200),  // Revela 3º
+      setTimeout(() => setEtapa(2), 5400),  // Suspense pro 2º
+      setTimeout(() => setEtapa(3), 7600),  // Revela 2º
+      setTimeout(() => setEtapa(4), 11000), // Suspense máximo pro 1º
+      setTimeout(() => setEtapa(5), 14800), // REVELAÇÃO DO 1º LUGAR!
+    ]
+    return () => tempos.forEach(clearTimeout)
+  }, [ehResenha])
+
+  const textos = ehResenha
+    ? {
+        titulo: 'Tribunal Oficial da Resenha',
+        subtitulo: `Foram ${filtradas.length} verdades duvidosas e zoeiras jogadas na roda`,
+        espera0: 'Preparando o veredito final… quem NÃO escapou esse ano?',
+        espera2: 'Segura a risada… quem quase se safou no 2º lugar?',
+        espera4: 'RUFEM OS TAMBORES… QUEM É O ALVO SUPREMO DA NOITE?!',
+        cargos: [
+          '👑 REI/RAINHA DA RESENHA',
+          '🥈 QUASE ESCAPOU ILESO',
+          '🥉 MENÇÃO HONROSA DA ZOEIRA',
+        ],
+        frases: [
+          'Blindagem ZERO! Já pode pedir música e direito de resposta.',
+          'Faltou pouco pro topo — no próximo Natal não escapa!',
+          'Deu risada o ano todo e deixou rastros de sobra.',
+        ],
+        unidade: (n) => (n === 1 ? 'zoeira recebida' : 'zoeiras recebidas'),
+      }
+    : {
+        titulo: 'Pódio do Correio de Natal',
+        subtitulo: `${filtradas.length} cartinhas cheias de carinho trocadas esta noite`,
+        espera0: 'Preparando os resultados… quem conquistou mais corações?',
+        espera2: 'E agora… quem leva a prata no coração da família?',
+        espera4: 'O MOMENTO MAIS ESPERADO… QUEM É O MAIS QUERIDO(A) DA NOITE?!',
+        cargos: [
+          '👑 MAIS QUERIDO(A) DA NOITE',
+          '🥈 CORAÇÃO DE OURO',
+          '🥉 SORRISO DA FAMÍLIA',
+        ],
+        frases: [
+          'O coração favorito deste Natal!',
+          'Espalhou alegria e carinho por toda a sala.',
+          'Conquistou mensagens especiais demais!',
+        ],
+        unidade: (n) => (n === 1 ? 'cartinha' : 'cartinhas'),
+      }
+
+  const p1 = top3[0]
+  const p2 = top3[1]
+  const p3 = top3[2]
+
+  const bannerTexto =
+    etapa === 0
+      ? textos.espera0
+      : etapa === 2
+        ? textos.espera2
+        : etapa === 4
+          ? textos.espera4
+          : null
+
+  return (
+    <main className="relative flex h-screen flex-col items-center justify-between overflow-hidden px-4 py-6 text-center">
+      <Neve />
+      {etapa >= 5 && <Confetes key={`conf-ouro-${ehResenha}`} quantidade={110} intenso />}
+      {etapa === 3 && <Confetes key={`conf-prata-${ehResenha}`} quantidade={40} />}
+      {etapa === 1 && <Confetes key={`conf-bronze-${ehResenha}`} quantidade={30} />}
+
+      {/* Cabeçalho */}
+      <div className="relative z-10 max-w-4xl space-y-1">
+        <p
+          className={`text-xs font-extrabold uppercase tracking-[0.35em] ${
+            ehResenha ? 'text-amber-300' : 'text-ouro/90'
+          }`}
+        >
+          {ehResenha ? '🔥 Edição Sem Filtro • 2026' : '✨ Cerimônia de Premiação • 2026'}
+        </p>
+        <h1 className="font-titulo text-4xl leading-tight text-ouro md:text-6xl">
+          {textos.titulo}
+        </h1>
+        <p className="text-sm text-neve/80 md:text-base">{textos.subtitulo}</p>
+      </div>
+
+      {/* Área Central: Suspense ou Pódio em Degraus */}
+      <div className="relative z-10 flex w-full max-w-5xl flex-1 flex-col items-center justify-end gap-5 pb-2">
+        {bannerTexto && (
+          <div className="podio-suspense rounded-2xl border border-ouro/50 bg-black/45 px-6 py-3 backdrop-blur">
+            <p className="text-lg font-extrabold tracking-wide text-ouro md:text-2xl">
+              {bannerTexto}
+            </p>
+          </div>
+        )}
+
+        {/* Degraus: 2º (esq) | 1º (centro alto) | 3º (dir) */}
+        <div className="grid w-full grid-cols-1 items-end gap-4 md:grid-cols-3 md:gap-5">
+          {/* 2º LUGAR (ESQUERDA) */}
+          <div className="order-2 md:order-1">
+            {p2 && etapa >= 3 ? (
+              <div className="podio-revelar flex flex-col items-center rounded-3xl border-2 border-slate-200/70 bg-gradient-to-b from-slate-200/25 via-slate-500/15 to-black/50 p-5 shadow-2xl backdrop-blur md:min-h-[260px] md:justify-between">
+                <div className="text-center">
+                  <div className="text-5xl">🥈</div>
+                  <p className="mt-1 text-[11px] font-black uppercase tracking-widest text-slate-200">
+                    {textos.cargos[1]}
+                  </p>
+                  <p className="mt-2 text-2xl font-black text-white md:text-3xl">{nomeDe(p2)}</p>
+                  <p className="mt-1 text-xs text-slate-200/85">{textos.frases[1]}</p>
+                </div>
+                <div className="mt-4 w-full rounded-xl bg-slate-200/20 py-2 text-lg font-extrabold text-slate-100">
+                  {p2.total} {textos.unidade(p2.total)}
+                </div>
+              </div>
+            ) : (
+              <div className="flex min-h-[200px] flex-col items-center justify-center rounded-3xl border border-dashed border-white/25 bg-white/5 p-5 md:min-h-[260px]">
+                <span className={`text-5xl ${etapa === 2 ? 'podio-suspense' : 'opacity-40'}`}>
+                  {etapa === 2 ? '❓' : '🥈'}
+                </span>
+                <p className="mt-2 text-xs font-bold uppercase tracking-widest text-white/50">
+                  2º Lugar
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* 1º LUGAR (CENTRO - MAIS ALTO) */}
+          <div className="order-1 md:order-2">
+            {p1 && etapa >= 5 ? (
+              <div className="podio-revelar podio-ouro-vivo flex flex-col items-center rounded-3xl border-4 border-ouro bg-gradient-to-b from-amber-300/35 via-yellow-600/20 to-black/60 p-6 shadow-2xl backdrop-blur md:min-h-[340px] md:justify-between">
+                <div className="text-center">
+                  <div className="text-6xl">🏆</div>
+                  <p className="mt-1 text-xs font-black uppercase tracking-widest text-ouro">
+                    {textos.cargos[0]}
+                  </p>
+                  <p className="mt-2 text-3xl font-black text-white md:text-4xl">{nomeDe(p1)}</p>
+                  <p className="mt-2 text-sm font-medium text-amber-100">{textos.frases[0]}</p>
+                </div>
+                <div className="mt-5 w-full rounded-xl bg-ouro py-2.5 text-xl font-black text-noite shadow-lg">
+                  {p1.total} {textos.unidade(p1.total)}
+                </div>
+              </div>
+            ) : (
+              <div className="flex min-h-[230px] flex-col items-center justify-center rounded-3xl border-2 border-dashed border-ouro/40 bg-ouro/10 p-6 md:min-h-[340px]">
+                <span className={`text-6xl ${etapa === 4 ? 'podio-suspense' : 'opacity-50'}`}>
+                  {etapa === 4 ? '🥁' : '👑'}
+                </span>
+                <p className="mt-3 text-xs font-black uppercase tracking-[0.2em] text-ouro/80">
+                  1º Lugar • Aguarde
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* 3º LUGAR (DIREITA) */}
+          <div className="order-3">
+            {p3 && etapa >= 1 ? (
+              <div className="podio-revelar flex flex-col items-center rounded-3xl border-2 border-amber-600/70 bg-gradient-to-b from-amber-700/30 via-orange-950/30 to-black/50 p-5 shadow-2xl backdrop-blur md:min-h-[225px] md:justify-between">
+                <div className="text-center">
+                  <div className="text-4xl">🥉</div>
+                  <p className="mt-1 text-[11px] font-black uppercase tracking-widest text-amber-300">
+                    {textos.cargos[2]}
+                  </p>
+                  <p className="mt-2 text-2xl font-black text-white">{nomeDe(p3)}</p>
+                  <p className="mt-1 text-xs text-amber-100/80">{textos.frases[2]}</p>
+                </div>
+                <div className="mt-4 w-full rounded-xl bg-amber-600/30 py-2 text-base font-extrabold text-amber-200">
+                  {p3.total} {textos.unidade(p3.total)}
+                </div>
+              </div>
+            ) : (
+              <div className="flex min-h-[180px] flex-col items-center justify-center rounded-3xl border border-dashed border-white/25 bg-white/5 p-5 md:min-h-[225px]">
+                <span className={`text-4xl ${etapa === 0 ? 'podio-suspense' : 'opacity-40'}`}>
+                  {etapa === 0 ? '✨' : '🥉'}
+                </span>
+                <p className="mt-2 text-xs font-bold uppercase tracking-widest text-white/50">
+                  3º Lugar
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Demais colocados (aparecem depois da revelação final) */}
+        {etapa >= 5 && resto.length > 0 && (
+          <div className="flex flex-wrap justify-center gap-2 pt-1">
+            {resto.map((p, i) => (
+              <span
+                key={p.id}
+                className="rounded-full border border-white/15 bg-black/35 px-4 py-1 text-xs backdrop-blur md:text-sm"
+              >
+                #{i + 4} <b>{nomeDe(p)}</b> · {p.total}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Botão discreto para repetir ou pular suspense na TV se precisar */}
+      <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 opacity-20 transition hover:opacity-100">
+        {etapa < 5 ? (
+          <button
+            onClick={() => setEtapa((e) => Math.min(5, e + 1))}
+            className="botao bg-black/50 px-3 py-1.5 text-xs text-neve backdrop-blur"
+          >
+            Avançar
+          </button>
+        ) : (
+          <button
+            onClick={() => setEtapa(0)}
+            className="botao bg-black/50 px-3 py-1.5 text-xs text-neve backdrop-blur"
+          >
+            Repetir suspense
+          </button>
+        )}
+      </div>
+
+      {botoesDiscretos}
+    </main>
   )
 }
 
@@ -261,62 +507,17 @@ function TelaTv() {
     )
   }
 
-  // --- TELA: PÓDIO / RANKING ---
+  // --- TELA: PÓDIO / RANKING COM SUSPENSE ---
   if (estado.tela === 'ranking') {
     const ehResenha = estado.aba === 'resenha'
     const filtradas = cartas.filter((c) => (ehResenha ? c.tipo === 'resenha' : c.tipo !== 'resenha'))
-    const contagem = {}
-    for (const c of filtradas) {
-      contagem[c.destinatario_id] = (contagem[c.destinatario_id] || 0) + 1
-    }
-    const ranking = participantes
-      .map((p) => ({ ...p, total: contagem[p.id] || 0 }))
-      .sort((a, b) => b.total - a.total)
-    const top3 = ranking.slice(0, 3)
-    const resto = ranking.slice(3).filter((p) => p.total > 0)
-    const medalhas = ['🥇', '🥈', '🥉']
-
     return (
-      <main className="relative flex h-screen flex-col items-center justify-center overflow-hidden p-6">
-        <Neve />
-        <Confetes />
-        <div className="relative z-10 w-full max-w-4xl space-y-6 text-center">
-          <h1 className="font-titulo text-5xl text-ouro md:text-7xl">
-            {ehResenha ? 'Alvo da Resenha da Noite!' : 'Mais Querido(a) da Noite!'}
-          </h1>
-          <p className="text-lg text-neve/80">
-            Total de {filtradas.length} {ehResenha ? 'resenhas enviadas' : 'cartinhas trocadas'}
-          </p>
-          <div className="grid gap-4 md:grid-cols-3">
-            {top3.map((p, idx) => (
-              <div
-                key={p.id}
-                className={`rounded-3xl p-6 shadow-2xl ${
-                  idx === 0
-                    ? 'scale-105 border-4 border-ouro bg-ouro/20 backdrop-blur'
-                    : 'border border-white/20 bg-white/10 backdrop-blur'
-                }`}
-              >
-                <div className="text-5xl">{medalhas[idx]}</div>
-                <p className="mt-2 truncate text-2xl font-extrabold text-neve">{nomeDe(p)}</p>
-                <p className="mt-1 text-xl font-bold text-ouro">
-                  {p.total} {p.total === 1 ? 'item' : 'itens'}
-                </p>
-              </div>
-            ))}
-          </div>
-          {resto.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-2 pt-2">
-              {resto.map((p, i) => (
-                <span key={p.id} className="rounded-full bg-white/10 px-4 py-1.5 text-sm">
-                  #{i + 4} <b>{nomeDe(p)}</b> · {p.total}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-        {botoesDiscretos}
-      </main>
+      <TelaPodio
+        ehResenha={ehResenha}
+        filtradas={filtradas}
+        participantes={participantes}
+        botoesDiscretos={botoesDiscretos}
+      />
     )
   }
 
