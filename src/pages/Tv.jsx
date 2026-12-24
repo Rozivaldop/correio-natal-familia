@@ -320,7 +320,7 @@ function TelaTv() {
     )
   }
 
-  // --- TELA: CARTA OU RESENHA (COM ENVELOPE 3D E CARTINHA SAINDO DE DENTRO) ---
+  // --- TELA: CARTA OU RESENHA (ENVELOPE 3D COM 3 CAMADAS SEPARADAS) ---
   if (estado.tela === 'carta' && estado.carta_id) {
     const cartaAtual = cartas.find((c) => String(c.id) === String(estado.carta_id))
     if (cartaAtual) {
@@ -335,36 +335,21 @@ function TelaTv() {
           <Neve />
           <Confetes key={`conf-${chaveAnim}`} />
           <div key={chaveAnim} className="env-cena">
-            {/* ENVELOPE 3D ANIMADO */}
-            <div
-              aria-hidden
-              className="env-caixa"
-            >
-              {/* Parte de trás do envelope (fica atrás da carta) */}
+            {/* CAMADA DE TRÁS (z-10): fundo do envelope + aba superior */}
+            <div aria-hidden className="env-camada" style={{ zIndex: 10 }}>
               <div
                 className={`env-fundo border-2 border-ouro/60 shadow-2xl ${
                   ehResenhaAtual ? 'bg-purple-950' : 'bg-red-950'
                 }`}
               />
-              {/* Aba superior que abre para cima */}
               <div
                 className={`env-aba rounded-t-2xl ${
                   ehResenhaAtual ? 'bg-amber-500' : 'bg-red-600'
                 }`}
               />
-              {/* Bolso frontal em V (fica na frente da carta enquanto ela sai) */}
-              <div
-                className={`env-frente border-b-2 border-l-2 border-r-2 border-ouro/60 ${
-                  ehResenhaAtual ? 'bg-purple-900' : 'bg-red-800'
-                }`}
-              />
-              {/* Selo dourado no centro */}
-              <div className="env-selo flex h-14 w-14 items-center justify-center rounded-full border-2 border-yellow-200 bg-ouro text-2xl shadow-lg">
-                {ehResenhaAtual ? '🔥' : '🎄'}
-              </div>
             </div>
 
-            {/* CARTÃO SAINDO DE DENTRO DO ENVELOPE */}
+            {/* CAMADA DO MEIO (z-20): cartinha saindo de dentro */}
             <div className="carta-revelar-tv flex w-full justify-center">
               {ehResenhaAtual ? (
                 <Resenha grande para={nomeDe(cartaAtual.participantes)} categoria={cartaAtual.categoria}>
@@ -384,6 +369,18 @@ function TelaTv() {
                   </p>
                 </Carta>
               )}
+            </div>
+
+            {/* CAMADA DA FRENTE (z-30): bolso frontal em V + selo dourado */}
+            <div aria-hidden className="env-camada" style={{ zIndex: 30, pointerEvents: 'none' }}>
+              <div
+                className={`env-frente border-b-2 border-l-2 border-r-2 border-ouro/60 ${
+                  ehResenhaAtual ? 'bg-purple-900' : 'bg-red-800'
+                }`}
+              />
+              <div className="env-selo flex h-14 w-14 items-center justify-center rounded-full border-2 border-yellow-200 bg-ouro text-2xl shadow-lg">
+                {ehResenhaAtual ? '🔥' : '🎄'}
+              </div>
             </div>
           </div>
           {botoesDiscretos}
