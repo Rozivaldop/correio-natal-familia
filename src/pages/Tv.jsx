@@ -15,11 +15,10 @@ const buscarCartasTv = () =>
     .select('id, destinatario_id, remetente, mensagem, modelo, tipo, categoria, exibida, aprovada, criado_em, participantes(nome, apelido)')
     .order('criado_em')
 
+// --- EFEITOS SONOROS (Web Audio API, sem precisar de arquivo MP3) ---
 function sininho(ctx) {
   if (!ctx) return
-  if (ctx.state === 'suspended') {
-    ctx.resume().catch(() => {})
-  }
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {})
   ;[0, 0.22, 0.44].forEach((atraso, i) => {
     ;[1, 2.76].forEach((parcial) => {
       const osc = ctx.createOscillator()
@@ -33,6 +32,121 @@ function sininho(ctx) {
       osc.start(t)
       osc.stop(t + 1.3)
     })
+  })
+}
+
+function criarRuidoBranco(ctx, duracao) {
+  const tamanho = Math.floor(ctx.sampleRate * duracao)
+  const buffer = ctx.createBuffer(1, tamanho, ctx.sampleRate)
+  const data = buffer.getChannelData(0)
+  for (let i = 0; i < tamanho; i++) {
+    data[i] = Math.random() * 2 - 1
+  }
+  return buffer
+}
+
+function rufarTambores(ctx, duracao = 2.0, intensidadeMax = 0.22) {
+  if (!ctx) return
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+
+  const agora = ctx.currentTime
+  const intervalo = 0.068 // velocidade do rufo de caixa
+  const totalBatidas = Math.floor(duracao / intervalo)
+  const bufferRuido = criarRuidoBranco(ctx, 0.12)
+
+  for (let i = 0; i < totalBatidas; i++) {
+    const t = agora + i * intervalo
+    const progresso = i / totalBatidas
+    // Crescendo gradual até a revelação
+    const volBatida = (0.04 + progresso * intensidadeMax) * (i % 2 === 0 ? 1 : 0.72)
+
+    // Pele da caixa (ruído filtrado)
+    const ruido = ctx.createBufferSource()
+    ruido.buffer = bufferRuido
+    const filtro = ctx.createBiquadFilter()
+    filtro.type = 'bandpass'
+    filtro.frequency.value = 1800 + progresso * 700
+    filtro.Q.value = 1.2
+
+    const gainRuido = ctx.createGain()
+    gainRuido.gain.setValueAtTime(0.0001, t)
+    gainRuido.gain.exponentialRampToValueAtTime(volBatida, t + 0.006)
+    gainRuido.gain.exponentialRampToValueAtTime(0.0001, t + 0.075)
+
+    ruido.connect(filtro).connect(gainRuido).connect(ctx.destination)
+    ruido.start(t)
+    ruido.stop(t + 0.085)
+
+    // Corpo grave do tambor
+    const osc = ctx.createOscillator()
+    const gainOsc = ctx.createGain()
+    osc.type = 'triangle'
+    osc.frequency.setValueAtTime(195, t)
+    osc.frequency.exponentialRampToValueAtTime(95, t + 0.05)
+
+    gainOsc.gain.setValueAtTime(0.0001, t)
+    gainOsc.gain.exponentialRampToValueAtTime(volBatida * 0.55, t + 0.004)
+    gainOsc.gain.exponentialRampToValueAtTime(0.0001, t + 0.06)
+
+    osc.connect(gainOsc).connect(ctx.destination)
+    osc.start(t)
+    osc.stop(t + 0.07)
+  }
+}
+
+function impactoPodio(ctx, nivel = 3) {
+  if (!ctx) return
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+  const agora = ctx.currentTime
+
+  // Bumbo / impacto grave
+  const bumbo = ctx.createOscillator()
+  const gainBumbo = ctx.createGain()
+  bumbo.type = 'sine'
+  bumbo.frequency.setValueAtTime(nivel === 1 ? 150 : 120, agora)
+  bumbo.frequency.exponentialRampToValueAtTime(42, agora + 0.35)
+  gainBumbo.gain.setValueAtTime(0.0001, agora)
+  gainBumbo.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.42 : 0.28, agora + 0.01)
+  gainBumbo.gain.exponentialRampToValueAtTime(0.0001, agora + 0.55)
+  bumbo.connect(gainBumbo).connect(ctx.destination)
+  bumbo.start(agora)
+  bumbo.stop(agora + 0.6)
+
+  // Prato (crash suave)
+  const bufferPrato = criarRuidoBranco(ctx, nivel === 1 ? 1.8 : 0.9)
+  const prato = ctx.createBufferSource()
+  prato.buffer = bufferPrato
+  const filtroPrato = ctx.createBiquadFilter()
+  filtroPrato.type = 'highpass'
+  filtroPrato.frequency.value = 3500
+  const gainPrato = ctx.createGain()
+  gainPrato.gain.setValueAtTime(0.0001, agora)
+  gainPrato.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.16 : 0.09, agora + 0.015)
+  gainPrato.gain.exponentialRampToValueAtTime(0.0001, agora + (nivel === 1 ? 1.7 : 0.85))
+  prato.connect(filtroPrato).connect(gainPrato).connect(ctx.destination)
+  prato.start(agora)
+  prato.stop(agora + (nivel === 1 ? 1.8 : 0.9))
+
+  // Fanfarra / acorde de celebração
+  const notas =
+    nivel === 1
+      ? [523.25, 659.25, 783.99, 1046.5] // Dó maior brilhante (1º lugar)
+      : nivel === 2
+        ? [440, 554.37, 659.25] // Lá maior (2º lugar)
+        : [392, 493.88, 587.33] // Sol maior (3º lugar)
+
+  notas.forEach((freq, idx) => {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    const t = agora + idx * 0.055
+    osc.type = 'triangle'
+    osc.frequency.setValueAtTime(freq, t)
+    gain.gain.setValueAtTime(0.0001, t)
+    gain.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.12 : 0.08, t + 0.025)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + (nivel === 1 ? 1.4 : 0.8))
+    osc.connect(gain).connect(ctx.destination)
+    osc.start(t)
+    osc.stop(t + (nivel === 1 ? 1.45 : 0.85))
   })
 }
 
@@ -99,7 +213,7 @@ function Confetes({ quantidade = 50, intenso = false }) {
   )
 }
 
-function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos }) {
+function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audioCtx }) {
   // Etapas: 0 = abertura suspense, 1 = revela 3º, 2 = suspense pro 2º, 3 = revela 2º, 4 = suspense pro 1º, 5 = revela 1º!
   const [etapa, setEtapa] = useState(0)
 
@@ -133,6 +247,18 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos }) {
     ]
     return () => tempos.forEach(clearTimeout)
   }, [ehResenha])
+
+  // Toca o rufar de tambores e o impacto na troca de cada etapa
+  useEffect(() => {
+    const ctx = audioCtx?.current
+    if (!ctx) return
+    if (etapa === 0) rufarTambores(ctx, 2.0, 0.18)
+    else if (etapa === 1) impactoPodio(ctx, 3)
+    else if (etapa === 2) rufarTambores(ctx, 2.0, 0.22)
+    else if (etapa === 3) impactoPodio(ctx, 2)
+    else if (etapa === 4) rufarTambores(ctx, 3.6, 0.28)
+    else if (etapa === 5) impactoPodio(ctx, 1)
+  }, [etapa, ehResenha, audioCtx])
 
   const textos = ehResenha
     ? {
@@ -507,7 +633,7 @@ function TelaTv() {
     )
   }
 
-  // --- TELA: PÓDIO / RANKING COM SUSPENSE ---
+  // --- TELA: PÓDIO / RANKING COM SUSPENSE E TAMBORES ---
   if (estado.tela === 'ranking') {
     const ehResenha = estado.aba === 'resenha'
     const filtradas = cartas.filter((c) => (ehResenha ? c.tipo === 'resenha' : c.tipo !== 'resenha'))
@@ -517,6 +643,7 @@ function TelaTv() {
         filtradas={filtradas}
         participantes={participantes}
         botoesDiscretos={botoesDiscretos}
+        audioCtx={audioCtx}
       />
     )
   }
