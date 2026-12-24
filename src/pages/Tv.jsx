@@ -15,6 +15,20 @@ const buscarCartasTv = () =>
     .select('id, destinatario_id, remetente, mensagem, modelo, tipo, categoria, exibida, aprovada, criado_em, participantes(nome, apelido)')
     .order('criado_em')
 
+// Garante que o AudioContext exista e esteja ativo sempre que precisar tocar um efeito
+function garantirAudioCtx(audioCtxRef) {
+  if (!audioCtxRef) return null
+  if (!audioCtxRef.current) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext
+    if (!AudioCtx) return null
+    audioCtxRef.current = new AudioCtx()
+  }
+  if (audioCtxRef.current.state === 'suspended') {
+    audioCtxRef.current.resume().catch(() => {})
+  }
+  return audioCtxRef.current
+}
+
 // --- EFEITOS SONOROS (Web Audio API, sem precisar de arquivo MP3) ---
 function sininho(ctx) {
   if (!ctx) return
@@ -45,22 +59,20 @@ function criarRuidoBranco(ctx, duracao) {
   return buffer
 }
 
-function rufarTambores(ctx, duracao = 2.0, intensidadeMax = 0.22) {
+function rufarTambores(ctx, duracao = 2.0, intensidadeMax = 0.28) {
   if (!ctx) return
   if (ctx.state === 'suspended') ctx.resume().catch(() => {})
 
   const agora = ctx.currentTime
-  const intervalo = 0.068 // velocidade do rufo de caixa
+  const intervalo = 0.068
   const totalBatidas = Math.floor(duracao / intervalo)
   const bufferRuido = criarRuidoBranco(ctx, 0.12)
 
   for (let i = 0; i < totalBatidas; i++) {
     const t = agora + i * intervalo
     const progresso = i / totalBatidas
-    // Crescendo gradual até a revelação
-    const volBatida = (0.04 + progresso * intensidadeMax) * (i % 2 === 0 ? 1 : 0.72)
+    const volBatida = (0.05 + progresso * intensidadeMax) * (i % 2 === 0 ? 1 : 0.72)
 
-    // Pele da caixa (ruído filtrado)
     const ruido = ctx.createBufferSource()
     ruido.buffer = bufferRuido
     const filtro = ctx.createBiquadFilter()
@@ -77,7 +89,6 @@ function rufarTambores(ctx, duracao = 2.0, intensidadeMax = 0.22) {
     ruido.start(t)
     ruido.stop(t + 0.085)
 
-    // Corpo grave do tambor
     const osc = ctx.createOscillator()
     const gainOsc = ctx.createGain()
     osc.type = 'triangle'
@@ -85,7 +96,7 @@ function rufarTambores(ctx, duracao = 2.0, intensidadeMax = 0.22) {
     osc.frequency.exponentialRampToValueAtTime(95, t + 0.05)
 
     gainOsc.gain.setValueAtTime(0.0001, t)
-    gainOsc.gain.exponentialRampToValueAtTime(volBatida * 0.55, t + 0.004)
+    gainOsc.gain.exponentialRampToValueAtTime(volBatida * 0.6, t + 0.004)
     gainOsc.gain.exponentialRampToValueAtTime(0.0001, t + 0.06)
 
     osc.connect(gainOsc).connect(ctx.destination)
@@ -99,20 +110,18 @@ function impactoPodio(ctx, nivel = 3) {
   if (ctx.state === 'suspended') ctx.resume().catch(() => {})
   const agora = ctx.currentTime
 
-  // Bumbo / impacto grave
   const bumbo = ctx.createOscillator()
   const gainBumbo = ctx.createGain()
   bumbo.type = 'sine'
   bumbo.frequency.setValueAtTime(nivel === 1 ? 150 : 120, agora)
   bumbo.frequency.exponentialRampToValueAtTime(42, agora + 0.35)
   gainBumbo.gain.setValueAtTime(0.0001, agora)
-  gainBumbo.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.42 : 0.28, agora + 0.01)
+  gainBumbo.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.5 : 0.35, agora + 0.01)
   gainBumbo.gain.exponentialRampToValueAtTime(0.0001, agora + 0.55)
   bumbo.connect(gainBumbo).connect(ctx.destination)
   bumbo.start(agora)
   bumbo.stop(agora + 0.6)
 
-  // Prato (crash suave)
   const bufferPrato = criarRuidoBranco(ctx, nivel === 1 ? 1.8 : 0.9)
   const prato = ctx.createBufferSource()
   prato.buffer = bufferPrato
@@ -121,19 +130,18 @@ function impactoPodio(ctx, nivel = 3) {
   filtroPrato.frequency.value = 3500
   const gainPrato = ctx.createGain()
   gainPrato.gain.setValueAtTime(0.0001, agora)
-  gainPrato.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.16 : 0.09, agora + 0.015)
+  gainPrato.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.2 : 0.12, agora + 0.015)
   gainPrato.gain.exponentialRampToValueAtTime(0.0001, agora + (nivel === 1 ? 1.7 : 0.85))
   prato.connect(filtroPrato).connect(gainPrato).connect(ctx.destination)
   prato.start(agora)
   prato.stop(agora + (nivel === 1 ? 1.8 : 0.9))
 
-  // Fanfarra / acorde de celebração
   const notas =
     nivel === 1
-      ? [523.25, 659.25, 783.99, 1046.5] // Dó maior brilhante (1º lugar)
+      ? [523.25, 659.25, 783.99, 1046.5]
       : nivel === 2
-        ? [440, 554.37, 659.25] // Lá maior (2º lugar)
-        : [392, 493.88, 587.33] // Sol maior (3º lugar)
+        ? [440, 554.37, 659.25]
+        : [392, 493.88, 587.33]
 
   notas.forEach((freq, idx) => {
     const osc = ctx.createOscillator()
@@ -142,7 +150,7 @@ function impactoPodio(ctx, nivel = 3) {
     osc.type = 'triangle'
     osc.frequency.setValueAtTime(freq, t)
     gain.gain.setValueAtTime(0.0001, t)
-    gain.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.12 : 0.08, t + 0.025)
+    gain.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.15 : 0.1, t + 0.025)
     gain.gain.exponentialRampToValueAtTime(0.0001, t + (nivel === 1 ? 1.4 : 0.8))
     osc.connect(gain).connect(ctx.destination)
     osc.start(t)
@@ -214,7 +222,6 @@ function Confetes({ quantidade = 50, intenso = false }) {
 }
 
 function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audioCtx }) {
-  // Etapas: 0 = abertura suspense, 1 = revela 3º, 2 = suspense pro 2º, 3 = revela 2º, 4 = suspense pro 1º, 5 = revela 1º!
   const [etapa, setEtapa] = useState(0)
 
   const { top3, resto } = useMemo(() => {
@@ -231,32 +238,29 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
     }
   }, [filtradas, participantes])
 
-  // Reinicia a cerimônia se mudar entre Cartinhas e Resenha
   useEffect(() => {
     setEtapa(0)
   }, [ehResenha])
 
-  // Linha do tempo automática de suspense
   useEffect(() => {
     const tempos = [
-      setTimeout(() => setEtapa(1), 2200),  // Revela 3º
-      setTimeout(() => setEtapa(2), 5400),  // Suspense pro 2º
-      setTimeout(() => setEtapa(3), 7600),  // Revela 2º
-      setTimeout(() => setEtapa(4), 11000), // Suspense máximo pro 1º
-      setTimeout(() => setEtapa(5), 14800), // REVELAÇÃO DO 1º LUGAR!
+      setTimeout(() => setEtapa(1), 2200),
+      setTimeout(() => setEtapa(2), 5400),
+      setTimeout(() => setEtapa(3), 7600),
+      setTimeout(() => setEtapa(4), 11000),
+      setTimeout(() => setEtapa(5), 14800),
     ]
     return () => tempos.forEach(clearTimeout)
   }, [ehResenha])
 
-  // Toca o rufar de tambores e o impacto na troca de cada etapa
   useEffect(() => {
-    const ctx = audioCtx?.current
+    const ctx = garantirAudioCtx(audioCtx)
     if (!ctx) return
-    if (etapa === 0) rufarTambores(ctx, 2.0, 0.18)
+    if (etapa === 0) rufarTambores(ctx, 2.0, 0.22)
     else if (etapa === 1) impactoPodio(ctx, 3)
-    else if (etapa === 2) rufarTambores(ctx, 2.0, 0.22)
+    else if (etapa === 2) rufarTambores(ctx, 2.0, 0.26)
     else if (etapa === 3) impactoPodio(ctx, 2)
-    else if (etapa === 4) rufarTambores(ctx, 3.6, 0.28)
+    else if (etapa === 4) rufarTambores(ctx, 3.6, 0.32)
     else if (etapa === 5) impactoPodio(ctx, 1)
   }, [etapa, ehResenha, audioCtx])
 
@@ -318,7 +322,6 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
       {etapa === 3 && <Confetes key={`conf-prata-${ehResenha}`} quantidade={40} />}
       {etapa === 1 && <Confetes key={`conf-bronze-${ehResenha}`} quantidade={30} />}
 
-      {/* Cabeçalho */}
       <div className="relative z-10 max-w-4xl space-y-1">
         <p
           className={`text-xs font-extrabold uppercase tracking-[0.35em] ${
@@ -333,7 +336,6 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
         <p className="text-sm text-neve/80 md:text-base">{textos.subtitulo}</p>
       </div>
 
-      {/* Área Central: Suspense ou Pódio em Degraus */}
       <div className="relative z-10 flex w-full max-w-5xl flex-1 flex-col items-center justify-end gap-5 pb-2">
         {bannerTexto && (
           <div className="podio-suspense rounded-2xl border border-ouro/50 bg-black/45 px-6 py-3 backdrop-blur">
@@ -343,9 +345,8 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
           </div>
         )}
 
-        {/* Degraus: 2º (esq) | 1º (centro alto) | 3º (dir) */}
         <div className="grid w-full grid-cols-1 items-end gap-4 md:grid-cols-3 md:gap-5">
-          {/* 2º LUGAR (ESQUERDA) */}
+          {/* 2º LUGAR */}
           <div className="order-2 md:order-1">
             {p2 && etapa >= 3 ? (
               <div className="podio-revelar flex flex-col items-center rounded-3xl border-2 border-slate-200/70 bg-gradient-to-b from-slate-200/25 via-slate-500/15 to-black/50 p-5 shadow-2xl backdrop-blur md:min-h-[260px] md:justify-between">
@@ -373,7 +374,7 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
             )}
           </div>
 
-          {/* 1º LUGAR (CENTRO - MAIS ALTO) */}
+          {/* 1º LUGAR */}
           <div className="order-1 md:order-2">
             {p1 && etapa >= 5 ? (
               <div className="podio-revelar podio-ouro-vivo flex flex-col items-center rounded-3xl border-4 border-ouro bg-gradient-to-b from-amber-300/35 via-yellow-600/20 to-black/60 p-6 shadow-2xl backdrop-blur md:min-h-[340px] md:justify-between">
@@ -401,7 +402,7 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
             )}
           </div>
 
-          {/* 3º LUGAR (DIREITA) */}
+          {/* 3º LUGAR */}
           <div className="order-3">
             {p3 && etapa >= 1 ? (
               <div className="podio-revelar flex flex-col items-center rounded-3xl border-2 border-amber-600/70 bg-gradient-to-b from-amber-700/30 via-orange-950/30 to-black/50 p-5 shadow-2xl backdrop-blur md:min-h-[225px] md:justify-between">
@@ -430,7 +431,6 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
           </div>
         </div>
 
-        {/* Demais colocados (aparecem depois da revelação final) */}
         {etapa >= 5 && resto.length > 0 && (
           <div className="flex flex-wrap justify-center gap-2 pt-1">
             {resto.map((p, i) => (
@@ -445,18 +445,23 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
         )}
       </div>
 
-      {/* Botão discreto para repetir ou pular suspense na TV se precisar */}
-      <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 opacity-20 transition hover:opacity-100">
+      <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 opacity-40 transition hover:opacity-100">
         {etapa < 5 ? (
           <button
-            onClick={() => setEtapa((e) => Math.min(5, e + 1))}
+            onClick={() => {
+              garantirAudioCtx(audioCtx)
+              setEtapa((e) => Math.min(5, e + 1))
+            }}
             className="botao bg-black/50 px-3 py-1.5 text-xs text-neve backdrop-blur"
           >
             Avançar
           </button>
         ) : (
           <button
-            onClick={() => setEtapa(0)}
+            onClick={() => {
+              garantirAudioCtx(audioCtx)
+              setEtapa(0)
+            }}
             className="botao bg-black/50 px-3 py-1.5 text-xs text-neve backdrop-blur"
           >
             Repetir suspense
@@ -535,20 +540,13 @@ function TelaTv() {
   const ultimoTick = useRef(estado.sininho_tick)
 
   function ativarAudioTv() {
-    if (!audioCtx.current) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext
-      audioCtx.current = new AudioCtx()
-    }
-    if (audioCtx.current.state === 'suspended') {
-      audioCtx.current.resume().catch(() => {})
-    }
+    garantirAudioCtx(audioCtx)
     setAudioAtivado(true)
     if (estado.musica_ligada && musicaAudio.current) {
       musicaAudio.current.play().catch(() => {})
     }
   }
 
-  // Música controlada pelo tablet (volume constante, sem abaixar na carta)
   useEffect(() => {
     if (!musicaAudio.current) {
       musicaAudio.current = new Audio('/natal.mp3')
@@ -566,11 +564,11 @@ function TelaTv() {
     }
   }, [estado.musica_ligada, estado.volume])
 
-  // Sininho APENAS quando você clicar no botão manual no tablet
   useEffect(() => {
     if (estado.sininho_tick && estado.sininho_tick !== ultimoTick.current) {
       ultimoTick.current = estado.sininho_tick
-      if (audioCtx.current) sininho(audioCtx.current)
+      const ctx = garantirAudioCtx(audioCtx)
+      if (ctx) sininho(ctx)
     }
   }, [estado.sininho_tick])
 
@@ -583,9 +581,16 @@ function TelaTv() {
   }
 
   const botoesDiscretos = (
-    <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 opacity-20 transition hover:opacity-100">
+    <div
+      className={`fixed bottom-4 right-4 z-50 flex items-center gap-2 transition ${
+        audioAtivado ? 'opacity-20 hover:opacity-100' : 'opacity-95'
+      }`}
+    >
       {!audioAtivado && (
-        <button onClick={ativarAudioTv} className="botao bg-black/50 px-3 py-1.5 text-xs text-neve backdrop-blur">
+        <button
+          onClick={ativarAudioTv}
+          className="botao bg-ouro px-3 py-1.5 text-xs font-extrabold text-noite shadow-lg"
+        >
           <Volume2 size={15} /> Liberar áudio
         </button>
       )}
@@ -595,7 +600,6 @@ function TelaTv() {
     </div>
   )
 
-  // --- TELA: QR CODE ---
   if (estado.tela === 'qr') {
     return (
       <main className="relative flex h-screen flex-col items-center justify-center overflow-hidden p-[3vh]">
@@ -633,7 +637,6 @@ function TelaTv() {
     )
   }
 
-  // --- TELA: PÓDIO / RANKING COM SUSPENSE E TAMBORES ---
   if (estado.tela === 'ranking') {
     const ehResenha = estado.aba === 'resenha'
     const filtradas = cartas.filter((c) => (ehResenha ? c.tipo === 'resenha' : c.tipo !== 'resenha'))
@@ -648,7 +651,6 @@ function TelaTv() {
     )
   }
 
-  // --- TELA: CARTA OU RESENHA (ENVELOPE 3D COM 3 CAMADAS SEPARADAS) ---
   if (estado.tela === 'carta' && estado.carta_id) {
     const cartaAtual = cartas.find((c) => String(c.id) === String(estado.carta_id))
     if (cartaAtual) {
@@ -663,7 +665,6 @@ function TelaTv() {
           <Neve />
           <Confetes key={`conf-${chaveAnim}`} />
           <div key={chaveAnim} className="env-cena">
-            {/* CAMADA DE TRÁS (z-10): fundo do envelope + aba superior */}
             <div aria-hidden className="env-camada" style={{ zIndex: 10 }}>
               <div
                 className={`env-fundo border-2 border-ouro/60 shadow-2xl ${
@@ -677,7 +678,6 @@ function TelaTv() {
               />
             </div>
 
-            {/* CAMADA DO MEIO (z-20): cartinha saindo de dentro */}
             <div className="carta-revelar-tv flex w-full justify-center">
               {ehResenhaAtual ? (
                 <Resenha grande para={nomeDe(cartaAtual.participantes)} categoria={cartaAtual.categoria}>
@@ -699,7 +699,6 @@ function TelaTv() {
               )}
             </div>
 
-            {/* CAMADA DA FRENTE (z-30): bolso frontal em V + selo dourado */}
             <div aria-hidden className="env-camada" style={{ zIndex: 30, pointerEvents: 'none' }}>
               <div
                 className={`env-frente border-b-2 border-l-2 border-r-2 border-ouro/60 ${
@@ -717,7 +716,6 @@ function TelaTv() {
     }
   }
 
-  // --- TELA: ESPERA / INTERVALO ---
   return (
     <main className="relative flex h-screen flex-col items-center justify-center overflow-hidden p-6 text-center">
       <Neve />
