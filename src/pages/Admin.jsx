@@ -1,0 +1,1005 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  Plus,
+  Trash2,
+  Check,
+  QrCode,
+  SkipForward,
+  Sparkles,
+  LogOut,
+  Mail,
+  Pencil,
+  Trophy,
+  Music,
+  RotateCcw,
+  Upload,
+  Download,
+  Flame,
+  Lock,
+  Unlock,
+  Eye,
+  EyeOff,
+  Tv,
+  Bell,
+  Send,
+  PenLine,
+} from 'lucide-react'
+import { supabase, useAoVivo, buscarParticipantes, nomeDe } from '../supabaseClient'
+import Carta, { MODELOS } from '../Carta'
+import Resenha, { CATEGORIAS_RESENHA } from '../Resenha'
+
+// Troque esta senha pela sua senha secreta de auditoria
+const SENHA_AUDITORIA = 'natal2026'
+
+const buscarCartas = () =>
+  supabase.from('cartas').select('*, participantes(nome, apelido)').order('criado_em')
+const buscarEstadoTv = () => supabase.from('tv_estado').select('*').eq('id', 1)
+
+const normalizar = (t) =>
+  (t || '')
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .trim()
+    .toLowerCase()
+
+export default function Admin() {
+  const [sessao, setSessao] = useState(undefined)
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_evento, s) => setSessao(s))
+    return () => data.subscription.unsubscribe()
+  }, [])
+  if (sessao === undefined) return <p className="p-6 text-center">Carregando…</p>
+  return sessao ? <Painel /> : <Login />
+}
+
+function Login() {
+  const [email, setEmail] = useState('')
+  const [senha, setSenha] = useState('')
+  const [erro, setErro] = useState('')
+  const [entrando, setEntrando] = useState(false)
+
+  async function entrar(e) {
+    e.preventDefault()
+    setEntrando(true)
+    setErro('')
+    const { error } = await supabase.auth.signInWithPassword({ email, password: senha })
+    setEntrando(false)
+    if (error) setErro('Não foi possível entrar. Confira o e-mail e a senha.')
+  }
+
+  return (
+    <main className="flex min-h-screen items-center justify-center p-4">
+      <form
+        onSubmit={entrar}
+        className="w-full max-w-sm space-y-4 rounded-3xl border border-ouro/30 bg-black/30 p-8 shadow-2xl backdrop-blur"
+      >
+        <div className="text-center">
+          <p className="text-4xl">🎄</p>
+          <h1 className="font-titulo text-4xl text-ouro">Painel Admin</h1>
+          <p className="text-sm text-neve/80">Controle remoto da TV</p>
+        </div>
+        <input
+          className="campo"
+          type="email"
+          required
+          placeholder="E-mail"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+        <input
+          className="campo"
+          type="password"
+          required
+          placeholder="Senha"
+          value={senha}
+          onChange={(e) => setSenha(e.target.value)}
+        />
+        {erro && (
+          <p role="alert" className="rounded-xl bg-baga/80 p-2 text-center text-sm">
+            {erro}
+          </p>
+        )}
+        <button disabled={entrando} className="botao w-full justify-center bg-baga text-neve">
+          {entrando ? 'Entrando…' : 'Entrar no Painel'}
+        </button>
+      </form>
+    </main>
+  )
+}
+
+function Painel() {
+  const participantes = useAoVivo('participantes', buscarParticipantes) || []
+  const todasMensagens = useAoVivo('cartas', buscarCartas) || []
+  const estadosTv = useAoVivo('tv_estado', buscarEstadoTv) || []
+  const estadoTv = estadosTv[0] || {
+    tela: 'espera',
+    carta_id: null,
+    aba: 'carta',
+    musica_ligada: false,
+    volume: 0.25,
+    sininho_tick: 0,
+  }
+
+  // Aba ativa: 'carta' | 'resenha' | 'escrever'
+  const [aba, setAba] = useState('carta')
+  const cartas = useMemo(
+    () =>
+      todasMensagens.filter((c) =>
+        aba === 'resenha' ? c.tipo === 'resenha' : c.tipo !== 'resenha'
+      ),
+    [todasMensagens, aba]
+  )
+
+  // Controle do olhinho para ocultar/mostrar o texto de cada mensagem
+  const [mensagensVisiveis, setMensagensVisiveis] = useState({})
+  function alternarVisibilidade(id) {
+    setMensagensVisiveis((prev) => ({ ...prev, [id]: !prev[id] }))
+  }
+
+  // Auditoria secreta (ver quem enviou de verdade)
+  const [auditoriaAberta, setAuditoriaAberta] = useState(false)
+  const [modalSenha, setModalSenha] = useState(false)
+  const [senhaDigitada, setSenhaDigitada] = useState('')
+  const [erroSenha, setErroSenha] = useState('')
+
+  const [nome, setNome] = useState('')
+  const [apelido, setApelido] = useState('')
+  const [erro, setErro] = useState('')
+  const [aviso, setAviso] = useState('')
+  const [filtro, setFiltro] = useState('todas')
+  const [pessoaSelecionadaId, setPessoaSelecionadaId] = useState(null)
+
+  const [editandoId, setEditandoId] = useState(null)
+  const [editNome, setEditNome] = useState('')
+  const [editApelido, setEditApelido] = useState('')
+
+  const [mostrandoImportar, setMostrandoImportar] = useState(false)
+  const [textoImportar, setTextoImportar] = useState('')
+
+  useEffect(() => {
+    if (!aviso) return
+    const timer = setTimeout(() => setAviso(''), 4000)
+    return () => clearTimeout(timer)
+  }, [aviso])
+
+  const contagemPorPessoa = useMemo(() => {
+    const mapa = {}
+    for (const c of cartas) {
+      mapa[c.destinatario_id] = (mapa[c.destinatario_id] || 0) + 1
+    }
+    return mapa
+  }, [cartas])
+
+  const totalCartasSerias = useMemo(
+    () => todasMensagens.filter((c) => c.tipo !== 'resenha').length,
+    [todasMensagens]
+  )
+  const totalResenhas = useMemo(
+    () => todasMensagens.filter((c) => c.tipo === 'resenha').length,
+    [todasMensagens]
+  )
+
+  const pessoaSelecionada = participantes.find((p) => p.id === pessoaSelecionadaId) || null
+  const cartasDaPessoa = pessoaSelecionadaId
+    ? cartas.filter((c) => c.destinatario_id === pessoaSelecionadaId)
+    : cartas
+
+  const proximaGlobal = cartas.find((c) => !c.exibida && c.aprovada) || cartas.find((c) => !c.exibida)
+  const totalPendentes = cartas.filter((c) => !c.exibida).length
+
+  async function executar(operacao) {
+    const { error } = await operacao
+    setErro(error ? `Falhou: ${error.message}` : '')
+    return !error
+  }
+
+  const comandoTv = (patch) =>
+    executar(
+      supabase
+        .from('tv_estado')
+        .update({ ...patch, atualizado_em: new Date().toISOString() })
+        .eq('id', 1)
+    )
+
+  async function mandarParaTv(carta) {
+    if (!carta) return
+    await executar(supabase.from('cartas').update({ aprovada: true, exibida: true }).eq('id', carta.id))
+    await comandoTv({
+      tela: 'carta',
+      carta_id: carta.id,
+      aba: carta.tipo === 'resenha' ? 'resenha' : 'carta',
+    })
+  }
+
+  function clicarAuditoria() {
+    if (auditoriaAberta) {
+      setAuditoriaAberta(false)
+      setAviso('Modo auditoria trancado.')
+    } else {
+      setSenhaDigitada('')
+      setErroSenha('')
+      setModalSenha(true)
+    }
+  }
+
+  function confirmarSenhaAuditoria(e) {
+    e.preventDefault()
+    if (senhaDigitada === SENHA_AUDITORIA) {
+      setAuditoriaAberta(true)
+      setModalSenha(false)
+      setSenhaDigitada('')
+      setErroSenha('')
+      setAviso('Modo auditoria desbloqueado.')
+    } else {
+      setErroSenha('Senha incorreta.')
+    }
+  }
+
+  async function adicionar(e) {
+    e.preventDefault()
+    setErro('')
+    setAviso('')
+    const nomeLimpo = nome.trim()
+    const apelidoLimpo = apelido.trim()
+    if (!nomeLimpo) return
+
+    const existe = participantes.some((p) => normalizar(p.nome) === normalizar(nomeLimpo))
+    if (existe) {
+      setErro(`Já existe um participante chamado "${nomeLimpo}". Use um apelido ou sobrenome para diferenciar.`)
+      return
+    }
+
+    const ok = await executar(
+      supabase.from('participantes').insert({ nome: nomeLimpo, apelido: apelidoLimpo || null })
+    )
+    if (ok) {
+      setNome('')
+      setApelido('')
+    }
+  }
+
+  async function salvarEdicao(id) {
+    const nomeLimpo = editNome.trim()
+    if (!nomeLimpo) return
+    const duplicado = participantes.some(
+      (p) => p.id !== id && normalizar(p.nome) === normalizar(nomeLimpo)
+    )
+    if (duplicado) {
+      setErro(`Já existe outro participante chamado "${nomeLimpo}".`)
+      return
+    }
+    const ok = await executar(
+      supabase
+        .from('participantes')
+        .update({ nome: nomeLimpo, apelido: editApelido.trim() || null })
+        .eq('id', id)
+    )
+    if (ok) setEditandoId(null)
+  }
+
+  async function importarLista() {
+    setErro('')
+    setAviso('')
+    const linhas = textoImportar
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+
+    if (!linhas.length) {
+      setErro('Cole pelo menos um nome (um por linha).')
+      return
+    }
+
+    const existentes = new Set(participantes.map((p) => normalizar(p.nome)))
+    const novos = []
+    for (const linha of linhas) {
+      const chave = normalizar(linha)
+      if (!existentes.has(chave)) {
+        existentes.add(chave)
+        novos.push({ nome: linha.slice(0, 40), apelido: null })
+      }
+    }
+
+    if (!novos.length) {
+      setAviso('Todos os nomes da lista já estavam cadastrados.')
+      setMostrandoImportar(false)
+      setTextoImportar('')
+      return
+    }
+
+    const ok = await executar(supabase.from('participantes').insert(novos))
+    if (ok) {
+      setAviso(`${novos.length} ${novos.length === 1 ? 'participante importado' : 'participantes importados'}!`)
+      setTextoImportar('')
+      setMostrandoImportar(false)
+    }
+  }
+
+  function exportarLista() {
+    if (!participantes.length) return
+    const texto = participantes.map((p) => nomeDe(p)).join('\n')
+    navigator.clipboard
+      .writeText(texto)
+      .then(() => {
+        setAviso('Lista de participantes copiada! Pode colar onde quiser.')
+      })
+      .catch(() => {
+        setErro('Não foi possível copiar automaticamente.')
+      })
+  }
+
+  async function zerarExibidas() {
+    if (!window.confirm('Marcar TODAS as cartinhas como "Novas" (não exibidas) novamente?')) return
+    const ok = await executar(supabase.from('cartas').update({ exibida: false }).not('id', 'is', null))
+    if (ok) setAviso('Todas as cartinhas voltaram para "Novas".')
+  }
+
+  async function apagarTodasCartas() {
+    if (!window.confirm('ATENÇÃO: Isso vai apagar TODAS as cartinhas e resenhas. Continuar?')) return
+    if (!window.confirm('Tem certeza absoluta? Essa ação não pode ser desfeita.')) return
+    const ok = await executar(supabase.from('cartas').delete().not('id', 'is', null))
+    if (ok) {
+      comandoTv({ tela: 'espera', carta_id: null })
+      setAviso('Tudo foi apagado.')
+    }
+  }
+
+  const cartasFiltradas = cartasDaPessoa.filter((c) => {
+    if (filtro === 'pendentes') return !c.exibida
+    if (filtro === 'exibidas') return c.exibida
+    return true
+  })
+
+  return (
+    <main className="mx-auto grid max-w-6xl gap-6 overflow-x-hidden p-4 md:grid-cols-[minmax(280px,1fr)_2fr]">
+      <header className="space-y-3 md:col-span-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="mr-auto font-titulo text-3xl text-ouro sm:text-4xl">Controle da TV</h1>
+          <button
+            onClick={() => comandoTv({ tela: 'espera', carta_id: null })}
+            className={`botao px-3 py-1.5 text-sm ${
+              estadoTv.tela === 'espera' ? 'bg-emerald-700 text-white' : 'bg-white/15'
+            }`}
+          >
+            <Tv size={16} /> Espera
+          </button>
+          <button
+            onClick={() => comandoTv({ tela: 'qr', carta_id: null })}
+            className={`botao px-3 py-1.5 text-sm ${
+              estadoTv.tela === 'qr' ? 'bg-baga text-neve ring-2 ring-ouro' : 'bg-baga text-neve'
+            }`}
+          >
+            <QrCode size={16} /> QR Code
+          </button>
+          <button
+            onClick={() => comandoTv({ tela: 'ranking', aba: aba === 'resenha' ? 'resenha' : 'carta' })}
+            className={`botao px-3 py-1.5 text-sm ${
+              estadoTv.tela === 'ranking' ? 'bg-amber-500 text-noite' : 'bg-amber-600 text-neve'
+            }`}
+          >
+            <Trophy size={16} /> Pódio
+          </button>
+          <button
+            onClick={() => mandarParaTv(proximaGlobal)}
+            disabled={!proximaGlobal}
+            className="botao bg-ouro px-3 py-1.5 text-sm text-noite disabled:opacity-40"
+          >
+            <SkipForward size={16} /> Próxima na TV {totalPendentes > 0 ? `(${totalPendentes})` : ''}
+          </button>
+          <button
+            onClick={clicarAuditoria}
+            title="Modo auditoria (senha)"
+            className={`botao px-2.5 py-1.5 text-sm ${
+              auditoriaAberta ? 'bg-amber-500 text-noite' : 'bg-white/10 text-neve/60'
+            }`}
+          >
+            {auditoriaAberta ? <Unlock size={16} /> : <Lock size={16} />}
+          </button>
+          <button onClick={() => supabase.auth.signOut()} className="botao bg-white/10 px-3 py-1.5 text-sm">
+            <LogOut size={16} /> Sair
+          </button>
+        </div>
+
+        {/* Barra de mídia da TV + Abas */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 rounded-xl bg-white/10 px-2.5 py-1">
+            <button
+              onClick={() => comandoTv({ musica_ligada: !estadoTv.musica_ligada })}
+              className={`botao px-2.5 py-1 text-xs ${
+                estadoTv.musica_ligada ? 'bg-emerald-700' : 'bg-white/15'
+              }`}
+            >
+              <Music size={15} /> Música na TV
+            </button>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={Number(estadoTv.volume ?? 0.25)}
+              onChange={(e) => comandoTv({ volume: Number(e.target.value) })}
+              aria-label="Volume da música na TV"
+              className="h-1.5 w-16 cursor-pointer accent-ouro sm:w-20"
+            />
+            <span className="w-8 text-right text-xs font-bold tabular-nums">
+              {Math.round(Number(estadoTv.volume ?? 0.25) * 100)}%
+            </span>
+          </div>
+          <button
+            onClick={() => comandoTv({ sininho_tick: Date.now() })}
+            className="botao bg-white/15 px-3 py-1.5 text-xs"
+          >
+            <Bell size={15} /> Sininho
+          </button>
+
+          <div className="ml-auto flex gap-1.5 rounded-xl bg-black/25 p-1">
+            <button
+              onClick={() => {
+                setAba('carta')
+                setPessoaSelecionadaId(null)
+              }}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
+                aba === 'carta' ? 'bg-baga text-neve' : 'text-neve/70 hover:text-neve'
+              }`}
+            >
+              <Mail size={14} /> Cartinhas ({totalCartasSerias})
+            </button>
+            <button
+              onClick={() => {
+                setAba('resenha')
+                setPessoaSelecionadaId(null)
+              }}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
+                aba === 'resenha' ? 'bg-amber-400 text-[#1b1628]' : 'text-neve/70 hover:text-neve'
+              }`}
+            >
+              <Flame size={14} /> Resenhas ({totalResenhas})
+            </button>
+            <button
+              onClick={() => setAba('escrever')}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
+                aba === 'escrever' ? 'bg-ouro text-noite' : 'text-neve/70 hover:text-neve'
+              }`}
+            >
+              <PenLine size={14} /> Escrever
+            </button>
+          </div>
+        </div>
+
+        {erro && (
+          <p role="alert" className="w-full rounded-xl bg-baga p-3">
+            {erro}
+          </p>
+        )}
+        {aviso && <p className="w-full rounded-xl bg-emerald-800 p-3 text-sm">{aviso}</p>}
+      </header>
+
+      {/* ABA ESCREVER INTEGRADA */}
+      {aba === 'escrever' ? (
+        <section className="md:col-span-2">
+          <AbaEscreverAdmin
+            participantes={participantes}
+            aoEnviar={(msg) => setAviso(msg)}
+          />
+        </section>
+      ) : (
+        <>
+          {/* Participantes */}
+          <section className="min-w-0 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold">Participantes ({participantes.length})</h2>
+              {pessoaSelecionadaId && (
+                <button
+                  onClick={() => setPessoaSelecionadaId(null)}
+                  className="text-xs font-bold text-ouro underline"
+                >
+                  Ver todos
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={adicionar} className="space-y-2 rounded-2xl bg-white/5 p-3">
+              <input
+                className="campo"
+                placeholder="Nome"
+                maxLength={40}
+                value={nome}
+                onChange={(e) => setNome(e.target.value)}
+              />
+              <input
+                className="campo"
+                placeholder="Apelido (opcional)"
+                maxLength={30}
+                value={apelido}
+                onChange={(e) => setApelido(e.target.value)}
+              />
+              <button className="botao w-full justify-center bg-baga text-neve">
+                <Plus size={18} /> Adicionar Participante
+              </button>
+            </form>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setMostrandoImportar((v) => !v)}
+                className="botao flex-1 justify-center bg-white/10 py-1.5 text-xs"
+              >
+                <Upload size={14} /> Importar lista
+              </button>
+              <button
+                type="button"
+                onClick={exportarLista}
+                disabled={!participantes.length}
+                className="botao flex-1 justify-center bg-white/10 py-1.5 text-xs disabled:opacity-40"
+              >
+                <Download size={14} /> Exportar lista
+              </button>
+            </div>
+
+            {mostrandoImportar && (
+              <div className="space-y-2 rounded-2xl bg-white/10 p-3">
+                <textarea
+                  className="campo min-h-[110px] text-sm"
+                  placeholder={'Cole um nome por linha:\nAna\nCarlos\nTia Maria'}
+                  value={textoImportar}
+                  onChange={(e) => setTextoImportar(e.target.value)}
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={importarLista}
+                    className="botao flex-1 justify-center bg-emerald-700 py-1.5 text-xs text-white"
+                  >
+                    <Check size={14} /> Adicionar todos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMostrandoImportar(false)
+                      setTextoImportar('')
+                    }}
+                    className="botao bg-white/10 py-1.5 text-xs"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
+              {participantes.map((p) => {
+                const qtd = contagemPorPessoa[p.id] || 0
+                const ativo = pessoaSelecionadaId === p.id
+                const editando = editandoId === p.id
+
+                if (editando) {
+                  return (
+                    <div key={p.id} className="space-y-2 rounded-xl bg-white/15 p-3">
+                      <input
+                        className="campo"
+                        placeholder="Nome"
+                        maxLength={40}
+                        value={editNome}
+                        onChange={(e) => setEditNome(e.target.value)}
+                      />
+                      <input
+                        className="campo"
+                        placeholder="Apelido (opcional)"
+                        maxLength={30}
+                        value={editApelido}
+                        onChange={(e) => setEditApelido(e.target.value)}
+                      />
+                      <div className="flex gap-2">
+                        <button onClick={() => salvarEdicao(p.id)} className="botao flex-1 justify-center bg-emerald-700 text-white">
+                          <Check size={16} /> Salvar
+                        </button>
+                        <button onClick={() => setEditandoId(null)} className="botao bg-white/10">
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  )
+                }
+
+                return (
+                  <div
+                    key={p.id}
+                    className={`flex items-center justify-between rounded-xl transition ${
+                      ativo ? 'bg-ouro text-noite shadow-lg' : 'bg-white/10 hover:bg-white/15'
+                    }`}
+                  >
+                    <button
+                      onClick={() => setPessoaSelecionadaId(ativo ? null : p.id)}
+                      className="flex min-w-0 flex-1 items-center justify-between gap-2 px-4 py-2.5 text-left"
+                    >
+                      <span className="truncate font-bold">{nomeDe(p)}</span>
+                      <span
+                        className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+                          ativo
+                            ? 'bg-noite text-ouro'
+                            : qtd > 0
+                            ? 'bg-ouro text-noite'
+                            : 'bg-white/10 text-neve/50'
+                        }`}
+                      >
+                        {aba === 'resenha' ? <Flame size={12} /> : <Mail size={12} />} {qtd}
+                      </span>
+                    </button>
+                    <button
+                      aria-label={`Editar ${p.nome}`}
+                      title="Editar nome"
+                      className="shrink-0 p-2 opacity-60 hover:opacity-100"
+                      onClick={() => {
+                        setEditandoId(p.id)
+                        setEditNome(p.nome)
+                        setEditApelido(p.apelido || '')
+                      }}
+                    >
+                      <Pencil size={15} />
+                    </button>
+                    <button
+                      aria-label={`Remover ${p.nome}`}
+                      title="Remover"
+                      className="shrink-0 p-2 pr-3 opacity-60 hover:opacity-100"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Remover ${p.nome}? As cartas para essa pessoa também serão apagadas.`
+                          )
+                        ) {
+                          if (pessoaSelecionadaId === p.id) setPessoaSelecionadaId(null)
+                          executar(supabase.from('participantes').delete().eq('id', p.id))
+                        }
+                      }}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+
+          {/* Fila de cartas / resenhas */}
+          <section className="min-w-0 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xl font-bold">
+                {pessoaSelecionada
+                  ? `${aba === 'resenha' ? 'Resenhas' : 'Cartas'} para ${nomeDe(pessoaSelecionada)} (${cartasDaPessoa.length})`
+                  : `${aba === 'resenha' ? 'Todas as resenhas' : 'Todas as cartinhas'} (${cartas.length})`}
+              </h2>
+
+              <div className="flex gap-1 text-sm">
+                <button
+                  onClick={() => setFiltro('todas')}
+                  className={`rounded-full px-3 py-1 ${
+                    filtro === 'todas' ? 'bg-ouro font-bold text-noite' : 'bg-white/10'
+                  }`}
+                >
+                  Todas
+                </button>
+                <button
+                  onClick={() => setFiltro('pendentes')}
+                  className={`rounded-full px-3 py-1 ${
+                    filtro === 'pendentes' ? 'bg-ouro font-bold text-noite' : 'bg-white/10'
+                  }`}
+                >
+                  Novas
+                </button>
+                <button
+                  onClick={() => setFiltro('exibidas')}
+                  className={`rounded-full px-3 py-1 ${
+                    filtro === 'exibidas' ? 'bg-ouro font-bold text-noite' : 'bg-white/10'
+                  }`}
+                >
+                  Exibidas
+                </button>
+              </div>
+            </div>
+
+            {cartas.length > 0 && (
+              <div className="flex flex-wrap justify-end gap-2 text-xs">
+                <button onClick={zerarExibidas} className="botao bg-white/10 py-1.5 text-xs">
+                  <RotateCcw size={14} /> Marcar todas como novas
+                </button>
+                <button onClick={apagarTodasCartas} className="botao bg-red-900/60 py-1.5 text-xs text-red-100">
+                  <Trash2 size={14} /> Apagar tudo
+                </button>
+              </div>
+            )}
+
+            {!cartasFiltradas.length && (
+              <div className="rounded-2xl bg-white/5 p-8 text-center text-neve/70">
+                Nada por aqui ainda nesta aba. Clique em <strong>QR Code</strong> para o pessoal enviar!
+              </div>
+            )}
+
+            {cartasFiltradas.map((c) => {
+              const visivel = !!mensagensVisiveis[c.id]
+              const naTv = estadoTv.tela === 'carta' && String(estadoTv.carta_id) === String(c.id)
+
+              return (
+                <article
+                  key={c.id}
+                  className={`min-w-0 space-y-2 overflow-hidden rounded-2xl bg-neve p-4 text-noite shadow-lg transition ${
+                    naTv ? 'ring-4 ring-emerald-500' : ''
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold">
+                      Para {nomeDe(c.participantes)}, de{' '}
+                      {c.tipo === 'resenha'
+                        ? 'Anônimo (Resenha)'
+                        : c.remetente || 'Com carinho (Anônimo)'}
+                    </p>
+                    <div className="flex items-center gap-1.5">
+                      {naTv && (
+                        <span className="flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-extrabold text-white">
+                          <span className="h-2 w-2 animate-pulse rounded-full bg-white" /> NA TV
+                        </span>
+                      )}
+                      {c.categoria && (
+                        <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-bold text-purple-800">
+                          {c.categoria}
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full px-3 py-0.5 text-xs font-bold ${
+                          c.exibida
+                            ? 'bg-stone-200 text-stone-700'
+                            : c.aprovada
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {c.exibida ? 'Já exibida' : c.aprovada ? 'Aprovada' : 'Nova'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {auditoriaAberta && (
+                    <p className="inline-block rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
+                      🔒 Autor real: {c.autor_real || 'Não registrado (envio antigo)'}
+                    </p>
+                  )}
+
+                  {visivel ? (
+                    <p className="whitespace-pre-wrap break-all rounded-xl bg-stone-100 p-3 text-noite">
+                      {c.mensagem}
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => alternarVisibilidade(c.id)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-stone-300 bg-stone-100 py-3 text-sm font-semibold text-stone-500 transition hover:bg-stone-200 hover:text-stone-700"
+                    >
+                      <EyeOff size={18} /> Mensagem oculta — clique no olho para ver
+                    </button>
+                  )}
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => alternarVisibilidade(c.id)}
+                      title={visivel ? 'Ocultar mensagem' : 'Ver mensagem'}
+                      className="botao bg-stone-200 text-noite"
+                    >
+                      {visivel ? <EyeOff size={18} /> : <Eye size={18} />}
+                      {visivel ? 'Ocultar' : 'Ver'}
+                    </button>
+                    {!c.aprovada && (
+                      <button
+                        className="botao bg-emerald-700 text-white"
+                        onClick={() => executar(supabase.from('cartas').update({ aprovada: true }).eq('id', c.id))}
+                      >
+                        <Check size={18} /> Aprovar
+                      </button>
+                    )}
+                    <button className="botao bg-noite text-neve" onClick={() => mandarParaTv(c)}>
+                      <Sparkles size={18} /> {naTv ? 'Reexibir na TV' : 'Mandar para TV'}
+                    </button>
+                    <button
+                      className="botao bg-stone-200 text-noite"
+                      onClick={() =>
+                        window.confirm('Excluir este item?') &&
+                        executar(supabase.from('cartas').delete().eq('id', c.id))
+                      }
+                    >
+                      <Trash2 size={18} /> Excluir
+                    </button>
+                  </div>
+                </article>
+              )
+            })}
+          </section>
+        </>
+      )}
+
+      {/* Modal de senha da auditoria */}
+      {modalSenha && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <form
+            onSubmit={confirmarSenhaAuditoria}
+            className="w-full max-w-xs space-y-4 rounded-2xl bg-neve p-6 text-center text-noite shadow-2xl"
+          >
+            <h3 className="text-lg font-extrabold">Senha de Auditoria</h3>
+            <input
+              type="password"
+              autoFocus
+              className="campo text-center"
+              placeholder="Digite a senha"
+              value={senhaDigitada}
+              onChange={(e) => setSenhaDigitada(e.target.value)}
+            />
+            {erroSenha && <p className="text-xs font-bold text-red-700">{erroSenha}</p>}
+            <div className="flex gap-2">
+              <button type="submit" className="botao flex-1 justify-center bg-noite text-neve">
+                Desbloquear
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalSenha(false)}
+                className="botao bg-stone-200 text-noite"
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </main>
+  )
+}
+
+function AbaEscreverAdmin({ participantes, aoEnviar }) {
+  const [tipo, setTipo] = useState('carta')
+  const [categoria, setCategoria] = useState(CATEGORIAS_RESENHA[0])
+  const [paraId, setParaId] = useState('')
+  const [modelo, setModelo] = useState('classico')
+  const [mensagem, setMensagem] = useState('')
+  const [anonimo, setAnonimo] = useState(false)
+  const [remetente, setRemetente] = useState(
+    () => localStorage.getItem('correio_natal_meu_nome') || 'Organizador'
+  )
+  const [enviando, setEnviando] = useState(false)
+
+  const ehResenha = tipo === 'resenha'
+  const destino = participantes.find((p) => String(p.id) === String(paraId))
+
+  async function enviar(e) {
+    e.preventDefault()
+    if (!destino || !mensagem.trim()) return
+    setEnviando(true)
+    const { error } = await supabase.from('cartas').insert({
+      destinatario_id: destino.id,
+      remetente: ehResenha || anonimo ? null : remetente.trim() || 'Organizador',
+      mensagem: mensagem.trim(),
+      modelo: ehResenha ? 'resenha' : modelo,
+      tipo,
+      categoria: ehResenha ? categoria : null,
+      autor_real: remetente.trim() || 'Admin',
+    })
+    setEnviando(false)
+    if (!error) {
+      setMensagem('')
+      aoEnviar(ehResenha ? 'Resenha enviada para a fila!' : 'Cartinha enviada para a fila!')
+    }
+  }
+
+  return (
+    <form onSubmit={enviar} className="mx-auto max-w-md space-y-4 rounded-3xl bg-white/5 p-5">
+      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-black/25 p-1">
+        <button
+          type="button"
+          onClick={() => setTipo('carta')}
+          className={`flex items-center justify-center gap-2 rounded-xl py-2 text-sm font-extrabold ${
+            tipo === 'carta' ? 'bg-baga text-neve' : 'text-neve/70'
+          }`}
+        >
+          <Mail size={16} /> Cartinha
+        </button>
+        <button
+          type="button"
+          onClick={() => setTipo('resenha')}
+          className={`flex items-center justify-center gap-2 rounded-xl py-2 text-sm font-extrabold ${
+            tipo === 'resenha' ? 'bg-amber-400 text-[#1b1628]' : 'text-neve/70'
+          }`}
+        >
+          <Flame size={16} /> Resenha
+        </button>
+      </div>
+
+      <select className="campo" value={paraId} onChange={(e) => setParaId(e.target.value)} required>
+        <option value="">Escolha para quem é…</option>
+        {participantes.map((p) => (
+          <option key={p.id} value={p.id}>
+            {nomeDe(p)}
+          </option>
+        ))}
+      </select>
+
+      {ehResenha ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-1.5">
+            {CATEGORIAS_RESENHA.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoria(cat)}
+                className={`rounded-full px-3 py-1 text-xs font-bold ${
+                  categoria === cat ? 'bg-amber-400 text-[#1b1628]' : 'bg-white/10 text-neve/80'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+          <Resenha para={destino?.nome} categoria={categoria}>
+            <textarea
+              rows={4}
+              maxLength={1000}
+              required
+              value={mensagem}
+              onChange={(e) => setMensagem(e.target.value)}
+              placeholder="Escreva a resenha…"
+              className="w-full resize-none rounded-xl bg-white/90 p-3 text-center text-stone-900"
+            />
+          </Resenha>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <div className="grid grid-cols-4 gap-2">
+            {Object.entries(MODELOS).map(([id, m]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setModelo(id)}
+                className={`rounded-lg border-2 py-2 text-xs font-bold ${m.css.split(' outline')[0]} ${
+                  id === modelo ? 'ring-2 ring-ouro' : 'opacity-70'
+                }`}
+              >
+                {m.nome}
+              </button>
+            ))}
+          </div>
+          <Carta modelo={modelo} para={destino?.nome} de={anonimo ? 'Com carinho (Anônimo)' : remetente}>
+            <textarea
+              rows={4}
+              maxLength={1000}
+              required
+              value={mensagem}
+              onChange={(e) => setMensagem(e.target.value)}
+              placeholder="Escreva sua cartinha…"
+              className="w-full resize-none rounded-xl bg-white/85 p-3 text-center text-stone-900"
+            />
+          </Carta>
+          <label className="flex items-center justify-between rounded-xl bg-white/10 px-4 py-2.5 text-sm font-bold">
+            Enviar como anônimo
+            <input type="checkbox" checked={anonimo} onChange={(e) => setAnonimo(e.target.checked)} />
+          </label>
+          {!anonimo && (
+            <input
+              className="campo"
+              placeholder="Seu nome"
+              value={remetente}
+              onChange={(e) => setRemetente(e.target.value)}
+            />
+          )}
+        </div>
+      )}
+
+      <button
+        disabled={enviando || !destino || !mensagem.trim()}
+        className={`botao w-full justify-center text-lg font-extrabold ${
+          ehResenha ? 'bg-amber-400 text-[#1b1628]' : 'bg-ouro text-noite'
+        }`}
+      >
+        <Send size={18} /> {enviando ? 'Enviando…' : 'Enviar'}
+      </button>
+    </form>
+  )
+}
