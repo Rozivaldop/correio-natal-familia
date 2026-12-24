@@ -1,3 +1,14 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body { @apply bg-noite text-neve font-texto; }
+.botao { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 font-bold transition hover:brightness-110 disabled:opacity-40; }
+.campo { @apply w-full rounded-xl bg-neve px-4 py-3 text-noite outline-none focus:ring-4 focus:ring-ouro; }
+
+.floco { position: fixed; top: -2rem; pointer-events: none; animation: cair linear infinite; }
+@keyframes cair { to { transform: translate(4vw, 110vh); } }
+
 /* --- Envelope 3D: carta saindo REALMENTE de dentro --- */
 @keyframes env-entrar {
   0% { transform: translate(-50%, -44%) scale(0.85); opacity: 0; }
