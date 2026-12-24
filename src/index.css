@@ -28,9 +28,9 @@ body { @apply bg-noite text-neve font-texto; }
 }
 
 @keyframes env-carta-subir {
-  0% { transform: translateY(22vh) scale(0.46); opacity: 0; }
+  0% { transform: translateY(20vh) scale(0.35); opacity: 0; }
   15% { opacity: 1; }
-  55% { transform: translateY(-20vh) scale(0.56); opacity: 1; }
+  55% { transform: translateY(-20vh) scale(0.42); opacity: 1; }
   100% { transform: translateY(0) scale(1); opacity: 1; }
 }
 
