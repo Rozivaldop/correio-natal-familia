@@ -59,7 +59,7 @@ function criarRuidoBranco(ctx, duracao) {
   return buffer
 }
 
-function rufarTambores(ctx, duracao = 2.0, intensidadeMax = 0.28) {
+function rufarTambores(ctx, duracao = 2.0, intensidadeMax = 0.36) {
   if (!ctx) return
   if (ctx.state === 'suspended') ctx.resume().catch(() => {})
 
@@ -71,7 +71,7 @@ function rufarTambores(ctx, duracao = 2.0, intensidadeMax = 0.28) {
   for (let i = 0; i < totalBatidas; i++) {
     const t = agora + i * intervalo
     const progresso = i / totalBatidas
-    const volBatida = (0.05 + progresso * intensidadeMax) * (i % 2 === 0 ? 1 : 0.72)
+    const volBatida = (0.06 + progresso * intensidadeMax) * (i % 2 === 0 ? 1 : 0.72)
 
     const ruido = ctx.createBufferSource()
     ruido.buffer = bufferRuido
@@ -96,7 +96,7 @@ function rufarTambores(ctx, duracao = 2.0, intensidadeMax = 0.28) {
     osc.frequency.exponentialRampToValueAtTime(95, t + 0.05)
 
     gainOsc.gain.setValueAtTime(0.0001, t)
-    gainOsc.gain.exponentialRampToValueAtTime(volBatida * 0.6, t + 0.004)
+    gainOsc.gain.exponentialRampToValueAtTime(volBatida * 0.65, t + 0.004)
     gainOsc.gain.exponentialRampToValueAtTime(0.0001, t + 0.06)
 
     osc.connect(gainOsc).connect(ctx.destination)
@@ -116,7 +116,7 @@ function impactoPodio(ctx, nivel = 3) {
   bumbo.frequency.setValueAtTime(nivel === 1 ? 150 : 120, agora)
   bumbo.frequency.exponentialRampToValueAtTime(42, agora + 0.35)
   gainBumbo.gain.setValueAtTime(0.0001, agora)
-  gainBumbo.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.5 : 0.35, agora + 0.01)
+  gainBumbo.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.58 : 0.42, agora + 0.01)
   gainBumbo.gain.exponentialRampToValueAtTime(0.0001, agora + 0.55)
   bumbo.connect(gainBumbo).connect(ctx.destination)
   bumbo.start(agora)
@@ -130,7 +130,7 @@ function impactoPodio(ctx, nivel = 3) {
   filtroPrato.frequency.value = 3500
   const gainPrato = ctx.createGain()
   gainPrato.gain.setValueAtTime(0.0001, agora)
-  gainPrato.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.2 : 0.12, agora + 0.015)
+  gainPrato.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.24 : 0.14, agora + 0.015)
   gainPrato.gain.exponentialRampToValueAtTime(0.0001, agora + (nivel === 1 ? 1.7 : 0.85))
   prato.connect(filtroPrato).connect(gainPrato).connect(ctx.destination)
   prato.start(agora)
@@ -150,7 +150,7 @@ function impactoPodio(ctx, nivel = 3) {
     osc.type = 'triangle'
     osc.frequency.setValueAtTime(freq, t)
     gain.gain.setValueAtTime(0.0001, t)
-    gain.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.15 : 0.1, t + 0.025)
+    gain.gain.exponentialRampToValueAtTime(nivel === 1 ? 0.18 : 0.12, t + 0.025)
     gain.gain.exponentialRampToValueAtTime(0.0001, t + (nivel === 1 ? 1.4 : 0.8))
     osc.connect(gain).connect(ctx.destination)
     osc.start(t)
@@ -256,11 +256,11 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
   useEffect(() => {
     const ctx = garantirAudioCtx(audioCtx)
     if (!ctx) return
-    if (etapa === 0) rufarTambores(ctx, 2.0, 0.22)
+    if (etapa === 0) rufarTambores(ctx, 2.0, 0.28)
     else if (etapa === 1) impactoPodio(ctx, 3)
-    else if (etapa === 2) rufarTambores(ctx, 2.0, 0.26)
+    else if (etapa === 2) rufarTambores(ctx, 2.0, 0.34)
     else if (etapa === 3) impactoPodio(ctx, 2)
-    else if (etapa === 4) rufarTambores(ctx, 3.6, 0.32)
+    else if (etapa === 4) rufarTambores(ctx, 3.6, 0.42)
     else if (etapa === 5) impactoPodio(ctx, 1)
   }, [etapa, ehResenha, audioCtx])
 
@@ -547,22 +547,27 @@ function TelaTv() {
     }
   }
 
+  // Música controlada pelo tablet; no pódio (ranking) reduz automaticamente para 15% para destacar os tambores
   useEffect(() => {
     if (!musicaAudio.current) {
       musicaAudio.current = new Audio('/natal.mp3')
       musicaAudio.current.loop = true
     }
-    musicaAudio.current.volume = Number(estado.volume ?? 0.25)
+    const volumeBase = Number(estado.volume ?? 0.25)
+    musicaAudio.current.volume = estado.tela === 'ranking' ? volumeBase * 0.15 : volumeBase
 
     if (estado.musica_ligada) {
       musicaAudio.current.play().catch(() => {})
     } else {
       musicaAudio.current.pause()
     }
+  }, [estado.musica_ligada, estado.volume, estado.tela])
+
+  useEffect(() => {
     return () => {
       musicaAudio.current?.pause()
     }
-  }, [estado.musica_ligada, estado.volume])
+  }, [])
 
   useEffect(() => {
     if (estado.sininho_tick && estado.sininho_tick !== ultimoTick.current) {
