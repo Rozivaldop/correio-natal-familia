@@ -181,6 +181,45 @@ function Neve() {
   )
 }
 
+function Faiscas() {
+  const particulas = useMemo(
+    () =>
+      Array.from({ length: 32 }, (_, i) => ({
+        left: `${Math.random() * 100}%`,
+        size: 3 + Math.random() * 6,
+        cor: i % 2 === 0 ? '#facc15' : i % 3 === 0 ? '#fb7185' : '#a855f7',
+        duracao: `${3 + Math.random() * 4}s`,
+        delay: `-${Math.random() * 5}s`,
+      })),
+    []
+  )
+  return (
+    <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
+      <style>{`
+        @keyframes faisca-subir {
+          0% { transform: translateY(105vh) scale(0.6); opacity: 0; }
+          20% { opacity: 0.9; }
+          80% { opacity: 0.7; }
+          100% { transform: translateY(-10vh) scale(1.2); opacity: 0; }
+        }
+      `}</style>
+      {particulas.map((p, i) => (
+        <span
+          key={i}
+          className="absolute rounded-full blur-[1px]"
+          style={{
+            left: p.left,
+            width: p.size,
+            height: p.size,
+            backgroundColor: p.cor,
+            animation: `faisca-subir ${p.duracao} linear ${p.delay} infinite`,
+          }}
+        />
+      ))}
+    </div>
+  )
+}
+
 function Confetes({ quantidade = 50, intenso = false }) {
   const pecas = useMemo(() => {
     const cores = intenso
@@ -221,7 +260,8 @@ function Confetes({ quantidade = 50, intenso = false }) {
   )
 }
 
-function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audioCtx }) {
+// --- TELA EXCLUSIVA DA RESENHA: O ALVO DA NOITE ---
+function TelaAlvoResenha({ filtradas, participantes, botoesDiscretos, audioCtx }) {
   const [etapa, setEtapa] = useState(0)
 
   const { top3, resto } = useMemo(() => {
@@ -231,16 +271,17 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
     }
     const ranking = participantes
       .map((p) => ({ ...p, total: contagem[p.id] || 0 }))
+      .filter((p) => p.total > 0) // Só entra quem recebeu pelo menos 1 zoeira
       .sort((a, b) => b.total - a.total)
     return {
       top3: ranking.slice(0, 3),
-      resto: ranking.slice(3).filter((p) => p.total > 0),
+      resto: ranking.slice(3),
     }
   }, [filtradas, participantes])
 
   useEffect(() => {
     setEtapa(0)
-  }, [ehResenha])
+  }, [filtradas.length])
 
   useEffect(() => {
     const tempos = [
@@ -251,7 +292,7 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
       setTimeout(() => setEtapa(5), 14800),
     ]
     return () => tempos.forEach(clearTimeout)
-  }, [ehResenha])
+  }, [])
 
   useEffect(() => {
     const ctx = garantirAudioCtx(audioCtx)
@@ -262,45 +303,267 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
     else if (etapa === 3) impactoPodio(ctx, 2)
     else if (etapa === 4) rufarTambores(ctx, 3.6, 0.42)
     else if (etapa === 5) impactoPodio(ctx, 1)
-  }, [etapa, ehResenha, audioCtx])
+  }, [etapa, audioCtx])
 
-  const textos = ehResenha
-    ? {
-        titulo: 'Tribunal Oficial da Resenha',
-        subtitulo: `Foram ${filtradas.length} verdades duvidosas e zoeiras jogadas na roda`,
-        espera0: 'Preparando o veredito final… quem NÃO escapou esse ano?',
-        espera2: 'Segura a risada… quem quase se safou no 2º lugar?',
-        espera4: 'RUFEM OS TAMBORES… QUEM É O ALVO SUPREMO DA NOITE?!',
-        cargos: [
-          '👑 REI/RAINHA DA RESENHA',
-          '🥈 QUASE ESCAPOU ILESO',
-          '🥉 MENÇÃO HONROSA DA ZOEIRA',
-        ],
-        frases: [
-          'Blindagem ZERO! Já pode pedir música e direito de resposta.',
-          'Faltou pouco pro topo — no próximo Natal não escapa!',
-          'Deu risada o ano todo e deixou rastros de sobra.',
-        ],
-        unidade: (n) => (n === 1 ? 'zoeira recebida' : 'zoeiras recebidas'),
-      }
-    : {
-        titulo: 'Pódio do Correio de Natal',
-        subtitulo: `${filtradas.length} cartinhas cheias de carinho trocadas esta noite`,
-        espera0: 'Preparando os resultados… quem conquistou mais corações?',
-        espera2: 'E agora… quem leva a prata no coração da família?',
-        espera4: 'O MOMENTO MAIS ESPERADO… QUEM É O MAIS QUERIDO(A) DA NOITE?!',
-        cargos: [
-          '👑 MAIS QUERIDO(A) DA NOITE',
-          '🥈 CORAÇÃO DE OURO',
-          '🥉 SORRISO DA FAMÍLIA',
-        ],
-        frases: [
-          'O coração favorito deste Natal!',
-          'Espalhou alegria e carinho por toda a sala.',
-          'Conquistou mensagens especiais demais!',
-        ],
-        unidade: (n) => (n === 1 ? 'cartinha' : 'cartinhas'),
-      }
+  const p1 = top3[0]
+  const p2 = top3[1]
+  const p3 = top3[2]
+
+  const textoDiferenca = (pessoa) => {
+    if (!p1 || !pessoa) return ''
+    const diff = p1.total - pessoa.total
+    if (diff === 0) return 'Empatou com o 1º lugar — passou no limite!'
+    if (diff === 1) return 'Escapou do topo por APENAS 1 zoeira!'
+    return `Escapou de ser o mais zoado por ${diff} zoeiras!`
+  }
+
+  const unidade = (n) => (n === 1 ? 'zoeira' : 'zoeiras')
+
+  const bannerTexto =
+    etapa === 0
+      ? 'Calculando quem levou mais zoeiras hoje…'
+      : etapa === 2
+        ? 'Quem passou raspando e quase foi o alvo supremo?'
+        : etapa === 4
+          ? 'RUFEM OS TAMBORES… QUEM É A PESSOA MAIS ZOADA DA NOITE?!'
+          : null
+
+  return (
+    <main
+      className="relative flex h-screen flex-col items-center justify-between overflow-hidden px-4 py-6 text-center"
+      style={{
+        background:
+          'radial-gradient(circle at 50% 38%, rgba(168,85,247,0.32) 0%, rgba(24,10,36,0.98) 55%, #09040f 100%)',
+      }}
+    >
+      <Faiscas />
+      {etapa >= 5 && <Confetes key="conf-alvo-ouro" quantidade={110} intenso />}
+      {etapa === 3 && <Confetes key="conf-alvo-prata" quantidade={40} />}
+      {etapa === 1 && <Confetes key="conf-alvo-bronze" quantidade={30} />}
+
+      {/* Cabeçalho */}
+      <div className="relative z-10 max-w-4xl space-y-1">
+        <p className="text-xs font-black uppercase tracking-[0.35em] text-amber-300">
+          🎯 Ranking Oficial da Zoeira • 2026
+        </p>
+        <h1 className="font-titulo text-4xl leading-tight text-amber-300 drop-shadow md:text-6xl">
+          O Alvo da Noite
+        </h1>
+        <p className="text-sm text-purple-100/80 md:text-base">
+          {filtradas.length === 1
+            ? '1 zoeira registrada na roda até agora'
+            : `${filtradas.length} zoeiras registradas na roda até agora`}
+        </p>
+      </div>
+
+      {/* Palco central: 1º Lugar (O Alvo da Noite) */}
+      <div className="relative z-10 flex w-full max-w-5xl flex-1 flex-col items-center justify-center gap-5 py-2">
+        {bannerTexto && (
+          <div className="podio-suspense rounded-2xl border border-amber-400/60 bg-black/55 px-6 py-2.5 backdrop-blur">
+            <p className="text-base font-extrabold tracking-wide text-amber-300 md:text-xl">
+              {bannerTexto}
+            </p>
+          </div>
+        )}
+
+        {p1 && etapa >= 5 ? (
+          <div className="podio-revelar relative flex w-full max-w-xl flex-col items-center rounded-[2.2rem] border-4 border-amber-400 bg-gradient-to-b from-purple-900/85 via-fuchsia-950/85 to-black/90 px-8 py-7 shadow-[0_0_80px_rgba(250,204,21,0.35)] backdrop-blur">
+            {/* Mira decorativa no topo */}
+            <div className="absolute -top-7 flex h-14 w-14 items-center justify-center rounded-full border-4 border-amber-400 bg-purple-950 text-3xl shadow-xl">
+              🎯
+            </div>
+            <p className="mt-4 text-xs font-black uppercase tracking-[0.28em] text-amber-300">
+              👑 A Pessoa Mais Zoada da Noite
+            </p>
+            <h2 className="mt-2 text-5xl font-black tracking-tight text-white drop-shadow md:text-6xl">
+              {nomeDe(p1)}
+            </h2>
+            <p className="mt-2 text-sm font-medium text-purple-100 md:text-base">
+              Blindagem ZERO! Sobreviveu ao foco total da família e segue rindo.
+            </p>
+            <div className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-amber-400 px-7 py-2.5 text-2xl font-black text-purple-950 shadow-lg">
+              🔥 {p1.total} {unidade(p1.total)}
+            </div>
+          </div>
+        ) : (
+          <div className="flex h-56 w-full max-w-xl flex-col items-center justify-center rounded-[2.2rem] border-2 border-dashed border-amber-400/50 bg-purple-950/40 px-8 backdrop-blur">
+            <span className={`text-7xl ${etapa === 4 ? 'podio-suspense' : 'opacity-60'}`}>
+              {etapa === 4 ? '🎯' : '🥁'}
+            </span>
+            <p className="mt-3 text-sm font-black uppercase tracking-[0.22em] text-amber-300/90">
+              {p1 ? 'Revelando o alvo supremo…' : 'Nenhuma zoeira registrada ainda'}
+            </p>
+          </div>
+        )}
+
+        {/* Placar de Sobreviventes (2º e 3º lugar) */}
+        <div className="grid w-full max-w-4xl grid-cols-1 gap-3 md:grid-cols-2">
+          {/* 2º Lugar */}
+          {p2 ? (
+            etapa >= 3 ? (
+              <div className="podio-revelar flex items-center justify-between gap-4 rounded-2xl border-2 border-fuchsia-400/70 bg-black/55 px-5 py-3.5 text-left shadow-xl backdrop-blur">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-black uppercase tracking-widest text-fuchsia-300">
+                    😅 2º Lugar • Quase foi o alvo
+                  </p>
+                  <p className="truncate text-2xl font-black text-white">{nomeDe(p2)}</p>
+                  <p className="mt-0.5 text-xs font-semibold text-amber-300">
+                    {textoDiferenca(p2)}
+                  </p>
+                </div>
+                <div className="shrink-0 rounded-xl bg-fuchsia-500/25 px-3.5 py-2 text-center">
+                  <p className="text-lg font-black text-fuchsia-200">{p2.total}</p>
+                  <p className="text-[10px] font-bold uppercase text-fuchsia-200/80">
+                    {unidade(p2.total)}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center rounded-2xl border border-dashed border-fuchsia-400/35 bg-white/5 px-5 py-4 text-sm font-bold text-fuchsia-200/60">
+                {etapa === 2 ? '❓ Revelando quem escapou por pouco…' : '2º Lugar • Aguarde'}
+              </div>
+            )
+          ) : null}
+
+          {/* 3º Lugar */}
+          {p3 ? (
+            etapa >= 1 ? (
+              <div className="podio-revelar flex items-center justify-between gap-4 rounded-2xl border-2 border-purple-400/60 bg-black/55 px-5 py-3.5 text-left shadow-xl backdrop-blur">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-black uppercase tracking-widest text-purple-300">
+                    🛡️ 3º Lugar • Passou raspando
+                  </p>
+                  <p className="truncate text-2xl font-black text-white">{nomeDe(p3)}</p>
+                  <p className="mt-0.5 text-xs font-semibold text-amber-300">
+                    {textoDiferenca(p3)}
+                  </p>
+                </div>
+                <div className="shrink-0 rounded-xl bg-purple-500/25 px-3.5 py-2 text-center">
+                  <p className="text-lg font-black text-purple-200">{p3.total}</p>
+                  <p className="text-[10px] font-bold uppercase text-purple-200/80">
+                    {unidade(p3.total)}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center rounded-2xl border border-dashed border-purple-400/35 bg-white/5 px-5 py-4 text-sm font-bold text-purple-200/60">
+                {etapa === 0 ? '❓ Preparando o 3º lugar…' : '3º Lugar • Aguarde'}
+              </div>
+            )
+          ) : null}
+        </div>
+
+        {/* Restante */}
+        {etapa >= 5 && resto.length > 0 && (
+          <div className="flex flex-wrap justify-center gap-2 pt-1">
+            {resto.map((p, i) => (
+              <span
+                key={p.id}
+                className="rounded-full border border-purple-400/30 bg-black/45 px-4 py-1 text-xs text-purple-100 backdrop-blur md:text-sm"
+              >
+                #{i + 4} <b>{nomeDe(p)}</b> · {p.total}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Controles discretos */}
+      <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 opacity-40 transition hover:opacity-100">
+        {etapa < 5 ? (
+          <button
+            onClick={() => {
+              garantirAudioCtx(audioCtx)
+              setEtapa((e) => Math.min(5, e + 1))
+            }}
+            className="botao bg-black/50 px-3 py-1.5 text-xs text-neve backdrop-blur"
+          >
+            Avançar
+          </button>
+        ) : (
+          <button
+            onClick={() => {
+              garantirAudioCtx(audioCtx)
+              setEtapa(0)
+            }}
+            className="botao bg-black/50 px-3 py-1.5 text-xs text-neve backdrop-blur"
+          >
+            Repetir suspense
+          </button>
+        )}
+      </div>
+
+      {botoesDiscretos}
+    </main>
+  )
+}
+
+// --- TELA DAS CARTINHAS: PÓDIO DO CORREIO DE NATAL ---
+function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audioCtx }) {
+  if (ehResenha) {
+    return (
+      <TelaAlvoResenha
+        filtradas={filtradas}
+        participantes={participantes}
+        botoesDiscretos={botoesDiscretos}
+        audioCtx={audioCtx}
+      />
+    )
+  }
+
+  return (
+    <TelaPodioCartas
+      filtradas={filtradas}
+      participantes={participantes}
+      botoesDiscretos={botoesDiscretos}
+      audioCtx={audioCtx}
+    />
+  )
+}
+
+function TelaPodioCartas({ filtradas, participantes, botoesDiscretos, audioCtx }) {
+  const [etapa, setEtapa] = useState(0)
+
+  const { top3, resto } = useMemo(() => {
+    const contagem = {}
+    for (const c of filtradas) {
+      contagem[c.destinatario_id] = (contagem[c.destinatario_id] || 0) + 1
+    }
+    const ranking = participantes
+      .map((p) => ({ ...p, total: contagem[p.id] || 0 }))
+      .filter((p) => p.total > 0)
+      .sort((a, b) => b.total - a.total)
+    return {
+      top3: ranking.slice(0, 3),
+      resto: ranking.slice(3),
+    }
+  }, [filtradas, participantes])
+
+  useEffect(() => {
+    setEtapa(0)
+  }, [filtradas.length])
+
+  useEffect(() => {
+    const tempos = [
+      setTimeout(() => setEtapa(1), 2200),
+      setTimeout(() => setEtapa(2), 5400),
+      setTimeout(() => setEtapa(3), 7600),
+      setTimeout(() => setEtapa(4), 11000),
+      setTimeout(() => setEtapa(5), 14800),
+    ]
+    return () => tempos.forEach(clearTimeout)
+  }, [])
+
+  useEffect(() => {
+    const ctx = garantirAudioCtx(audioCtx)
+    if (!ctx) return
+    if (etapa === 0) rufarTambores(ctx, 2.0, 0.28)
+    else if (etapa === 1) impactoPodio(ctx, 3)
+    else if (etapa === 2) rufarTambores(ctx, 2.0, 0.34)
+    else if (etapa === 3) impactoPodio(ctx, 2)
+    else if (etapa === 4) rufarTambores(ctx, 3.6, 0.42)
+    else if (etapa === 5) impactoPodio(ctx, 1)
+  }, [etapa, audioCtx])
 
   const p1 = top3[0]
   const p2 = top3[1]
@@ -308,32 +571,34 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
 
   const bannerTexto =
     etapa === 0
-      ? textos.espera0
+      ? 'Preparando os resultados… quem conquistou mais corações?'
       : etapa === 2
-        ? textos.espera2
+        ? 'E agora… quem leva a prata no coração da família?'
         : etapa === 4
-          ? textos.espera4
+          ? 'O MOMENTO MAIS ESPERADO… QUEM É O MAIS QUERIDO(A) DA NOITE?!'
           : null
+
+  const unidade = (n) => (n === 1 ? 'cartinha' : 'cartinhas')
 
   return (
     <main className="relative flex h-screen flex-col items-center justify-between overflow-hidden px-4 py-6 text-center">
       <Neve />
-      {etapa >= 5 && <Confetes key={`conf-ouro-${ehResenha}`} quantidade={110} intenso />}
-      {etapa === 3 && <Confetes key={`conf-prata-${ehResenha}`} quantidade={40} />}
-      {etapa === 1 && <Confetes key={`conf-bronze-${ehResenha}`} quantidade={30} />}
+      {etapa >= 5 && <Confetes key="conf-ouro-cartas" quantidade={110} intenso />}
+      {etapa === 3 && <Confetes key="conf-prata-cartas" quantidade={40} />}
+      {etapa === 1 && <Confetes key="conf-bronze-cartas" quantidade={30} />}
 
       <div className="relative z-10 max-w-4xl space-y-1">
-        <p
-          className={`text-xs font-extrabold uppercase tracking-[0.35em] ${
-            ehResenha ? 'text-amber-300' : 'text-ouro/90'
-          }`}
-        >
-          {ehResenha ? '🔥 Edição Sem Filtro • 2026' : '✨ Cerimônia de Premiação • 2026'}
+        <p className="text-xs font-extrabold uppercase tracking-[0.35em] text-ouro/90">
+          ✨ Cerimônia de Premiação • 2026
         </p>
         <h1 className="font-titulo text-4xl leading-tight text-ouro md:text-6xl">
-          {textos.titulo}
+          Pódio do Correio de Natal
         </h1>
-        <p className="text-sm text-neve/80 md:text-base">{textos.subtitulo}</p>
+        <p className="text-sm text-neve/80 md:text-base">
+          {filtradas.length === 1
+            ? '1 cartinha cheia de carinho trocada esta noite'
+            : `${filtradas.length} cartinhas cheias de carinho trocadas esta noite`}
+        </p>
       </div>
 
       <div className="relative z-10 flex w-full max-w-5xl flex-1 flex-col items-center justify-end gap-5 pb-2">
@@ -353,13 +618,15 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
                 <div className="text-center">
                   <div className="text-5xl">🥈</div>
                   <p className="mt-1 text-[11px] font-black uppercase tracking-widest text-slate-200">
-                    {textos.cargos[1]}
+                    🥈 CORAÇÃO DE OURO
                   </p>
                   <p className="mt-2 text-2xl font-black text-white md:text-3xl">{nomeDe(p2)}</p>
-                  <p className="mt-1 text-xs text-slate-200/85">{textos.frases[1]}</p>
+                  <p className="mt-1 text-xs text-slate-200/85">
+                    Espalhou alegria e carinho por toda a sala.
+                  </p>
                 </div>
                 <div className="mt-4 w-full rounded-xl bg-slate-200/20 py-2 text-lg font-extrabold text-slate-100">
-                  {p2.total} {textos.unidade(p2.total)}
+                  {p2.total} {unidade(p2.total)}
                 </div>
               </div>
             ) : (
@@ -381,13 +648,15 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
                 <div className="text-center">
                   <div className="text-6xl">🏆</div>
                   <p className="mt-1 text-xs font-black uppercase tracking-widest text-ouro">
-                    {textos.cargos[0]}
+                    👑 MAIS QUERIDO(A) DA NOITE
                   </p>
                   <p className="mt-2 text-3xl font-black text-white md:text-4xl">{nomeDe(p1)}</p>
-                  <p className="mt-2 text-sm font-medium text-amber-100">{textos.frases[0]}</p>
+                  <p className="mt-2 text-sm font-medium text-amber-100">
+                    O coração favorito deste Natal!
+                  </p>
                 </div>
                 <div className="mt-5 w-full rounded-xl bg-ouro py-2.5 text-xl font-black text-noite shadow-lg">
-                  {p1.total} {textos.unidade(p1.total)}
+                  {p1.total} {unidade(p1.total)}
                 </div>
               </div>
             ) : (
@@ -409,13 +678,15 @@ function TelaPodio({ ehResenha, filtradas, participantes, botoesDiscretos, audio
                 <div className="text-center">
                   <div className="text-4xl">🥉</div>
                   <p className="mt-1 text-[11px] font-black uppercase tracking-widest text-amber-300">
-                    {textos.cargos[2]}
+                    🥉 SORRISO DA FAMÍLIA
                   </p>
                   <p className="mt-2 text-2xl font-black text-white">{nomeDe(p3)}</p>
-                  <p className="mt-1 text-xs text-amber-100/80">{textos.frases[2]}</p>
+                  <p className="mt-1 text-xs text-amber-100/80">
+                    Conquistou mensagens especiais demais!
+                  </p>
                 </div>
                 <div className="mt-4 w-full rounded-xl bg-amber-600/30 py-2 text-base font-extrabold text-amber-200">
-                  {p3.total} {textos.unidade(p3.total)}
+                  {p3.total} {unidade(p3.total)}
                 </div>
               </div>
             ) : (
