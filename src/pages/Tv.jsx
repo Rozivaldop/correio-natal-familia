@@ -407,7 +407,6 @@ function TelaEsperaViva({ cartas, botoesDiscretos, reacoes }) {
           </div>
         )}
 
-        {/* Indicador de slide */}
         <div className="flex justify-center gap-2 pt-2">
           {[0, 1, 2].map((i) => (
             <span
@@ -420,7 +419,6 @@ function TelaEsperaViva({ cartas, botoesDiscretos, reacoes }) {
         </div>
       </div>
 
-      {/* Mini QR Code discreto no canto inferior esquerdo */}
       <div className="fixed bottom-4 left-4 z-30 flex items-center gap-3 rounded-2xl border border-ouro/40 bg-black/50 p-2.5 pr-4 backdrop-blur">
         <div className="rounded-lg bg-white p-1">
           <QRCodeSVG value={`${window.location.origin}/enviar`} size={64} marginSize={1} />
@@ -990,8 +988,12 @@ function TelaTv() {
     audio.loop = false
     audio.addEventListener('ended', () => {
       faixaAtualRef.current = (faixaAtualRef.current + 1) % PLAYLIST.length
-      audio.src = PLAYLIST[faixaAtualRef.current]
-      audio.play().catch(() => {})
+      const novaFaixa = PLAYLIST[faixaAtualRef.current]
+      audio.src = novaFaixa
+      audio.load()
+      audio.play().catch((err) => {
+        console.error('Erro ao tocar', novaFaixa, err)
+      })
     })
     musicaAudio.current = audio
     return audio
@@ -1020,13 +1022,23 @@ function TelaTv() {
     aplicarAudio(estado.musica_ligada, estado.volume, estado.tela)
   }, [estado.musica_ligada, estado.volume, estado.tela])
 
-  // Canal de broadcast ultra-rápido: áudio + soundboard + reações ao vivo
+  // Canal de broadcast ultra-rápido: áudio + pular música + soundboard + reações ao vivo
   useEffect(() => {
     const canal = supabase
       .channel('tv-controle-rapido')
       .on('broadcast', { event: 'audio' }, ({ payload }) => {
         if (!payload) return
         aplicarAudio(payload.musica_ligada, payload.volume, payload.tela ?? telaAtualRef.current)
+      })
+      .on('broadcast', { event: 'proxima_musica' }, () => {
+        const audio = iniciarPlayerPlaylist()
+        faixaAtualRef.current = (faixaAtualRef.current + 1) % PLAYLIST.length
+        const novaFaixa = PLAYLIST[faixaAtualRef.current]
+        audio.src = novaFaixa
+        audio.load()
+        audio.play().catch((err) => {
+          console.error('Erro ao tocar', novaFaixa, err)
+        })
       })
       .on('broadcast', { event: 'som' }, ({ payload }) => {
         const ctx = garantirAudioCtx(audioCtx)
