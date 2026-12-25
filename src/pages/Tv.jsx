@@ -19,7 +19,7 @@ const buscarEstadoTv = () => supabase.from('tv_estado').select('*').eq('id', 1)
 const buscarCartasTv = () =>
   supabase
     .from('cartas')
-    .select('id, destinatario_id, remetente, mensagem, modelo, tipo, categoria, exibida, aprovada, criado_em, participantes(nome, apelido)')
+    .select('id, destinatario_id, remetente, mensagem, modelo, tipo, categoria, foto_url, exibida, aprovada, criado_em, participantes(nome, apelido)')
     .order('criado_em')
 
 // Garante que o AudioContext exista e esteja ativo sempre que precisar tocar um efeito
@@ -1166,8 +1166,21 @@ function TelaTv() {
       const ehResenhaAtual = cartaAtual.tipo === 'resenha'
       const chaveAnim = `${cartaAtual.id}-${estado.atualizado_em || ''}`
       const len = cartaAtual.mensagem.length
-      const tamanho =
-        len > 450 ? 'text-[2.4vh]' : len > 250 ? 'text-[3vh]' : len > 140 ? 'text-[3.8vh]' : 'text-[5.5vh]'
+      const temFoto = Boolean(cartaAtual.foto_url)
+
+      const tamanho = temFoto
+        ? len > 300 ? 'text-[2.1vh]' : len > 160 ? 'text-[2.6vh]' : 'text-[3.2vh]'
+        : len > 450 ? 'text-[2.4vh]' : len > 250 ? 'text-[3vh]' : len > 140 ? 'text-[3.8vh]' : 'text-[5.5vh]'
+
+      const blocoFoto = temFoto ? (
+        <div className="mx-auto mb-3 w-fit rounded-2xl bg-white p-1.5 shadow-2xl">
+          <img
+            src={cartaAtual.foto_url}
+            alt="Foto da mensagem"
+            className="max-h-[30vh] max-w-full rounded-xl object-contain"
+          />
+        </div>
+      ) : null
 
       return (
         <main className="relative flex h-screen items-center justify-center overflow-hidden px-4 py-[4vh]">
@@ -1191,9 +1204,12 @@ function TelaTv() {
             <div className="carta-revelar-tv flex w-full justify-center">
               {ehResenhaAtual ? (
                 <Resenha grande para={nomeDe(cartaAtual.participantes)} categoria={cartaAtual.categoria}>
-                  <p className={`max-h-[45vh] overflow-y-auto whitespace-pre-wrap break-words leading-snug ${tamanho}`}>
-                    {cartaAtual.mensagem}
-                  </p>
+                  <div className="max-h-[55vh] overflow-y-auto px-1">
+                    {blocoFoto}
+                    <p className={`whitespace-pre-wrap break-words leading-snug ${tamanho}`}>
+                      {cartaAtual.mensagem}
+                    </p>
+                  </div>
                 </Resenha>
               ) : (
                 <Carta
@@ -1202,9 +1218,12 @@ function TelaTv() {
                   para={nomeDe(cartaAtual.participantes)}
                   de={cartaAtual.remetente || 'Com carinho (Anônimo)'}
                 >
-                  <p className={`max-h-[45vh] overflow-y-auto whitespace-pre-wrap break-words leading-snug ${tamanho}`}>
-                    {cartaAtual.mensagem}
-                  </p>
+                  <div className="max-h-[55vh] overflow-y-auto px-1">
+                    {blocoFoto}
+                    <p className={`whitespace-pre-wrap break-words leading-snug ${tamanho}`}>
+                      {cartaAtual.mensagem}
+                    </p>
+                  </div>
                 </Carta>
               )}
             </div>

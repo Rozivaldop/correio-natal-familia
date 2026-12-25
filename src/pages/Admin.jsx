@@ -24,8 +24,11 @@ import {
   Send,
   PenLine,
   BookOpen,
+  ImagePlus,
+  X,
 } from 'lucide-react'
 import { supabase, useAoVivo, buscarParticipantes, nomeDe } from '../supabaseClient'
+import { enviarFotoParaSupabase } from '../uploadFoto'
 import Carta, { MODELOS } from '../Carta'
 import Resenha, { CATEGORIAS_RESENHA } from '../Resenha'
 
@@ -187,6 +190,18 @@ const ESTILOS_PDF = `
     font-size: 14px;
     font-weight: 700;
     color: #7c2d12;
+  }
+  .foto-carta-wrap {
+    margin: 12px auto 14px;
+    text-align: center;
+  }
+  .foto-carta {
+    max-width: 100%;
+    max-height: 260px;
+    border-radius: 12px;
+    border: 4px solid #ffffff;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.22);
+    object-fit: contain;
   }
   .msg {
     font-size: 18px;
@@ -391,6 +406,10 @@ function Painel() {
       ? `🔥 ${escaparHtml(c.categoria || 'Resenha')}`
       : '💌 Cartinha de Natal'
 
+    const fotoHtml = c.foto_url
+      ? `<div class="foto-carta-wrap"><img class="foto-carta" src="${escaparHtml(c.foto_url)}" alt="Foto anexada" /></div>`
+      : ''
+
     return `
       <article class="carta-frame ${classeModeloPdf(c)}">
         <div class="carta-interna">
@@ -398,6 +417,7 @@ function Painel() {
             <span class="selo">${seloTexto}</span>
             <span class="para">Para: ${escaparHtml(paraNome)}</span>
           </div>
+          ${fotoHtml}
           <p class="msg">${escaparHtml(c.mensagem).replace(/\n/g, '<br>')}</p>
           <div class="de">De: <b>${escaparHtml(de)}</b></div>
         </div>
@@ -444,7 +464,7 @@ function Painel() {
   ${secoes}
   <footer class="rodape">Gerado pelo Correio Elegante de Natal 2026</footer>
   <script>
-    window.onload = () => setTimeout(() => window.print(), 350);
+    window.onload = () => setTimeout(() => window.print(), 600);
   </script>
 </body>
 </html>`
@@ -506,7 +526,7 @@ function Painel() {
   }
   <footer class="rodape">Gerado pelo Correio Elegante de Natal 2026</footer>
   <script>
-    window.onload = () => setTimeout(() => window.print(), 350);
+    window.onload = () => setTimeout(() => window.print(), 600);
   </script>
 </body>
 </html>`
@@ -1187,6 +1207,11 @@ function Painel() {
                           <span className="h-2 w-2 animate-pulse rounded-full bg-white" /> NA TV
                         </span>
                       )}
+                      {c.foto_url && (
+                        <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-800">
+                          📸 Foto
+                        </span>
+                      )}
                       {c.categoria && (
                         <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-bold text-purple-800">
                           {c.categoria}
@@ -1213,9 +1238,18 @@ function Painel() {
                   )}
 
                   {visivel ? (
-                    <p className="whitespace-pre-wrap break-all rounded-xl bg-stone-100 p-3 text-noite">
-                      {c.mensagem}
-                    </p>
+                    <div className="space-y-3 rounded-xl bg-stone-100 p-3 text-noite">
+                      {c.foto_url && (
+                        <div className="flex justify-center">
+                          <img
+                            src={c.foto_url}
+                            alt="Foto anexada"
+                            className="max-h-60 rounded-xl border-2 border-white object-contain shadow-md"
+                          />
+                        </div>
+                      )}
+                      <p className="whitespace-pre-wrap break-all">{c.mensagem}</p>
+                    </div>
                   ) : (
                     <button
                       type="button"
@@ -1313,7 +1347,37 @@ function AbaEscreverAdmin({ participantes, aoEnviar }) {
   const [remetente, setRemetente] = useState(
     () => localStorage.getItem('correio_natal_meu_nome') || 'Organizador'
   )
+  const [fotoArquivo, setFotoArquivo] = useState(null)
+  const [fotoPreview, setFotoPreview] = useState(null)
+  const [erroFoto, setErroFoto] = useState('')
   const [enviando, setEnviando] = useState(false)
+
+  useEffect(() => {
+    return () => {
+      if (fotoPreview) URL.revokeObjectURL(fotoPreview)
+    }
+  }, [fotoPreview])
+
+  function selecionarFoto(e) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      setErroFoto('Escolha um arquivo de imagem válido (JPG, PNG, etc.).')
+      return
+    }
+    setErroFoto('')
+    if (fotoPreview) URL.revokeObjectURL(fotoPreview)
+    setFotoArquivo(file)
+    setFotoPreview(URL.createObjectURL(file))
+    e.target.value = ''
+  }
+
+  function removerFoto() {
+    if (fotoPreview) URL.revokeObjectURL(fotoPreview)
+    setFotoArquivo(null)
+    setFotoPreview(null)
+    setErroFoto('')
+  }
 
   const ehResenha = tipo === 'resenha'
   const destino = participantes.find((p) => String(p.id) === String(paraId))
@@ -1322,6 +1386,19 @@ function AbaEscreverAdmin({ participantes, aoEnviar }) {
     e.preventDefault()
     if (!destino || !mensagem.trim()) return
     setEnviando(true)
+    setErroFoto('')
+
+    let foto_url = null
+    if (fotoArquivo) {
+      try {
+        foto_url = await enviarFotoParaSupabase(fotoArquivo)
+      } catch (err) {
+        setErroFoto(err?.message || 'Não foi possível enviar a foto agora.')
+        setEnviando(false)
+        return
+      }
+    }
+
     const { error } = await supabase.from('cartas').insert({
       destinatario_id: destino.id,
       remetente: ehResenha || anonimo ? null : remetente.trim() || 'Organizador',
@@ -1330,13 +1407,54 @@ function AbaEscreverAdmin({ participantes, aoEnviar }) {
       tipo,
       categoria: ehResenha ? categoria : null,
       autor_real: remetente.trim() || 'Admin',
+      foto_url,
     })
     setEnviando(false)
     if (!error) {
       setMensagem('')
+      removerFoto()
       aoEnviar(ehResenha ? 'Resenha enviada para a fila!' : 'Cartinha enviada para a fila!')
     }
   }
+
+  const seletorFoto = (
+    <div className="space-y-2 pt-1">
+      {fotoPreview ? (
+        <div className="relative mx-auto w-fit overflow-hidden rounded-2xl border-2 border-ouro bg-black/25 p-1.5 shadow-xl">
+          <img
+            src={fotoPreview}
+            alt="Prévia da foto"
+            className="max-h-52 max-w-full rounded-xl object-cover"
+          />
+          <button
+            type="button"
+            onClick={removerFoto}
+            title="Remover foto"
+            aria-label="Remover foto"
+            className="absolute right-2.5 top-2.5 rounded-full bg-red-600 p-1.5 text-white shadow-lg transition hover:bg-red-700"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      ) : (
+        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-ouro/60 bg-white/10 px-4 py-3 text-sm font-bold text-neve transition hover:bg-white/20">
+          <ImagePlus size={18} className="text-ouro" />
+          Adicionar foto da galeria (opcional)
+          <input
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={selecionarFoto}
+          />
+        </label>
+      )}
+      {erroFoto && (
+        <p role="alert" className="rounded-lg bg-baga p-2 text-center text-xs text-white">
+          {erroFoto}
+        </p>
+      )}
+    </div>
+  )
 
   return (
     <form onSubmit={enviar} className="mx-auto max-w-md space-y-4 rounded-3xl bg-white/5 p-5">
@@ -1397,6 +1515,7 @@ function AbaEscreverAdmin({ participantes, aoEnviar }) {
               className="w-full resize-none rounded-xl bg-white/90 p-3 text-center text-stone-900"
             />
           </Resenha>
+          {seletorFoto}
         </div>
       ) : (
         <div className="space-y-3">
@@ -1425,6 +1544,7 @@ function AbaEscreverAdmin({ participantes, aoEnviar }) {
               className="w-full resize-none rounded-xl bg-white/85 p-3 text-center text-stone-900"
             />
           </Carta>
+          {seletorFoto}
           <label className="flex items-center justify-between rounded-xl bg-white/10 px-4 py-2.5 text-sm font-bold">
             Enviar como anônimo
             <input type="checkbox" checked={anonimo} onChange={(e) => setAnonimo(e.target.checked)} />

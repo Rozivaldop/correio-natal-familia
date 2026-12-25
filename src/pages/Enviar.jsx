@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Search, Send, CheckCircle2, UserCheck, Flame, Mail } from 'lucide-react'
+import { Search, Send, CheckCircle2, UserCheck, Flame, Mail, ImagePlus, X } from 'lucide-react'
 import { supabase, useAoVivo, buscarParticipantes, nomeDe } from '../supabaseClient'
+import { enviarFotoParaSupabase } from '../uploadFoto'
 import Carta, { MODELOS } from '../Carta'
 import Resenha, { CATEGORIAS_RESENHA } from '../Resenha'
 
@@ -33,6 +34,11 @@ export default function Enviar() {
   const [mensagem, setMensagem] = useState('')
   const [anonimo, setAnonimo] = useState(false)
   const [remetente, setRemetente] = useState('')
+
+  // Estado da foto da galeria
+  const [fotoArquivo, setFotoArquivo] = useState(null)
+  const [fotoPreview, setFotoPreview] = useState(null)
+
   const [etapa, setEtapa] = useState('form') // form | confirmar | enviando | sucesso
   const [erro, setErro] = useState('')
 
@@ -46,12 +52,39 @@ export default function Enviar() {
     }
   }, [])
 
+  // Limpa URL de preview ao desmontar
+  useEffect(() => {
+    return () => {
+      if (fotoPreview) URL.revokeObjectURL(fotoPreview)
+    }
+  }, [fotoPreview])
+
   function mandarReacao(emoji) {
     canalReacao.current?.send({
       type: 'broadcast',
       event: 'reacao',
       payload: { emoji },
     })
+  }
+
+  function selecionarFoto(e) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      setErro('Escolha um arquivo de imagem válido (JPG, PNG, etc.).')
+      return
+    }
+    setErro('')
+    if (fotoPreview) URL.revokeObjectURL(fotoPreview)
+    setFotoArquivo(file)
+    setFotoPreview(URL.createObjectURL(file))
+    e.target.value = ''
+  }
+
+  function removerFoto() {
+    if (fotoPreview) URL.revokeObjectURL(fotoPreview)
+    setFotoArquivo(null)
+    setFotoPreview(null)
   }
 
   const ehResenha = tipo === 'resenha'
@@ -121,6 +154,18 @@ export default function Enviar() {
   async function enviar() {
     setEtapa('enviando')
     setErro('')
+
+    let foto_url = null
+    if (fotoArquivo) {
+      try {
+        foto_url = await enviarFotoParaSupabase(fotoArquivo)
+      } catch (err) {
+        setErro(err?.message || 'Não foi possível enviar a foto agora. Tente novamente.')
+        setEtapa('form')
+        return
+      }
+    }
+
     const { error } = await supabase.from('cartas').insert({
       destinatario_id: paraId,
       remetente: ehResenha || anonimo ? null : (remetente.trim() || meuNome),
@@ -129,11 +174,17 @@ export default function Enviar() {
       tipo,
       categoria: ehResenha ? categoria : null,
       autor_real: meuNome || null,
+      foto_url,
     })
+
     if (error) {
       setErro('Não foi possível enviar agora. Confira a internet e tente de novo.')
+      setEtapa('form')
+      return
     }
-    setEtapa(error ? 'form' : 'sucesso')
+
+    removerFoto()
+    setEtapa('sucesso')
   }
 
   function outra() {
@@ -143,9 +194,44 @@ export default function Enviar() {
     setMensagem('')
     setAnonimo(false)
     setRemetente(meuNome)
+    removerFoto()
     setEtapa('form')
     window.scrollTo(0, 0)
   }
+
+  const seletorFoto = (
+    <div className="space-y-2 pt-2">
+      {fotoPreview ? (
+        <div className="relative mx-auto w-fit overflow-hidden rounded-2xl border-2 border-ouro bg-black/25 p-1.5 shadow-xl">
+          <img
+            src={fotoPreview}
+            alt="Prévia da foto"
+            className="max-h-56 max-w-full rounded-xl object-cover"
+          />
+          <button
+            type="button"
+            onClick={removerFoto}
+            title="Remover foto"
+            aria-label="Remover foto"
+            className="absolute right-2.5 top-2.5 rounded-full bg-red-600 p-1.5 text-white shadow-lg transition hover:bg-red-700"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      ) : (
+        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-ouro/60 bg-white/10 px-4 py-3 text-sm font-bold text-neve transition hover:bg-white/20">
+          <ImagePlus size={18} className="text-ouro" />
+          Adicionar foto da galeria (opcional)
+          <input
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={selecionarFoto}
+          />
+        </label>
+      )}
+    </div>
+  )
 
   const barraReacoes = (
     <div className="fixed bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-ouro/40 bg-black/75 px-3 py-1.5 shadow-2xl backdrop-blur">
@@ -325,6 +411,8 @@ export default function Enviar() {
             />
             <p className="text-right text-xs text-white/70">{mensagem.length}/1000</p>
           </Resenha>
+
+          {seletorFoto}
         </div>
       ) : (
         <>
@@ -355,6 +443,8 @@ export default function Enviar() {
             />
             <p className="text-right text-xs">{mensagem.length}/1000</p>
           </Carta>
+
+          {seletorFoto}
 
           <label className="flex items-center justify-between rounded-xl bg-white/10 p-4 font-bold">
             Enviar como anônimo
@@ -404,6 +494,9 @@ export default function Enviar() {
             <p className="text-xl">
               Enviar {ehResenha ? 'resenha' : 'cartinha'} para <b>{destino?.nome || '?'}</b>?
             </p>
+            {fotoPreview && (
+              <p className="text-xs font-bold text-emerald-700">📸 Com foto anexada</p>
+            )}
             <button
               disabled={!destino || etapa === 'enviando'}
               onClick={enviar}
