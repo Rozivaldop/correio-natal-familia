@@ -172,6 +172,14 @@ function Painel() {
     }, 150)
   }
 
+  function pularMusica() {
+    canalRapido.current?.send({
+      type: 'broadcast',
+      event: 'proxima_musica',
+      payload: {},
+    })
+  }
+
   function tocarSomNaTv(tipo) {
     canalRapido.current?.send({
       type: 'broadcast',
@@ -551,6 +559,14 @@ function Painel() {
               }`}
             >
               <Music size={15} /> Música na TV
+            </button>
+            <button
+              type="button"
+              onClick={pularMusica}
+              title="Pular para a próxima música na TV"
+              className="botao bg-white/15 px-2 py-1 text-xs hover:bg-white/25"
+            >
+              <SkipForward size={14} /> Próxima
             </button>
             <input
               type="range"
