@@ -264,6 +264,102 @@ function Painel() {
     setAviso('Álbum do Natal baixado! Abra o arquivo para ler ou salvar em PDF.')
   }
 
+  function exportarAlbumIndividual(pessoa) {
+    if (!pessoa) return
+    const msgs = todasMensagens.filter(
+      (c) => String(c.destinatario_id) === String(pessoa.id)
+    )
+
+    if (!msgs.length) {
+      setAviso(`${nomeDe(pessoa)} ainda não recebeu nenhuma mensagem.`)
+      return
+    }
+
+    const cartinhas = msgs.filter((c) => c.tipo !== 'resenha')
+    const resenhas = msgs.filter((c) => c.tipo === 'resenha')
+
+    const renderCards = (lista, ehRes) =>
+      lista
+        .map((c) => {
+          const de = ehRes
+            ? auditoriaAberta && c.autor_real
+              ? `${c.autor_real} (Resenha)`
+              : 'Anônimo (Resenha)'
+            : c.remetente ||
+              (auditoriaAberta && c.autor_real
+                ? `${c.autor_real} (enviado anônimo)`
+                : 'Com carinho (Anônimo)')
+
+          const tag = ehRes
+            ? `<span class="tag res">🔥 ${escaparHtml(c.categoria || 'Resenha')}</span>`
+            : `<span class="tag car">💌 Cartinha</span>`
+
+          return `
+            <article class="card ${ehRes ? 'card-res' : ''}">
+              <div class="meta">
+                ${tag}
+                <span>De: <b>${escaparHtml(de)}</b></span>
+              </div>
+              <p class="msg">${escaparHtml(c.mensagem).replace(/\n/g, '<br>')}</p>
+            </article>
+          `
+        })
+        .join('')
+
+    const html = `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Mensagens de ${escaparHtml(nomeDe(pessoa))} - Natal 2026</title>
+<style>
+  @page { margin: 18mm; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #fff; color: #1f1b16; margin: 0; padding: 0; }
+  header { text-align: center; margin-bottom: 28px; border-bottom: 3px solid #d4a33b; padding-bottom: 16px; }
+  h1 { margin: 0; color: #8c1d18; font-size: 28px; }
+  .sub { margin: 6px 0 0; color: #5c5347; font-size: 14px; }
+  h2 { color: #14452f; border-left: 5px solid #d4a33b; padding-left: 10px; font-size: 19px; margin: 26px 0 12px; }
+  .card { background: #fffdf9; border: 1px solid #e6dfd3; border-radius: 14px; padding: 14px 18px; margin-bottom: 12px; break-inside: avoid; page-break-inside: avoid; }
+  .card-res { background: #faf5ff; border-color: #d8b4fe; }
+  .meta { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #555; margin-bottom: 8px; }
+  .tag { font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: 12px; }
+  .tag.car { background: #fee2e2; color: #991b1b; }
+  .tag.res { background: #f3e8ff; color: #6b21a8; }
+  .msg { margin: 0; font-size: 15px; line-height: 1.55; }
+  footer { text-align: center; margin-top: 32px; font-size: 12px; color: #888; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>🎄 Correio de Natal 2026</h1>
+    <p class="sub">Mensagens enviadas para <b>${escaparHtml(nomeDe(pessoa))}</b> • Total: ${msgs.length}</p>
+  </header>
+  ${
+    cartinhas.length
+      ? `<section><h2>💌 Cartinhas (${cartinhas.length})</h2>${renderCards(cartinhas, false)}</section>`
+      : ''
+  }
+  ${
+    resenhas.length
+      ? `<section><h2>🔥 Resenhas (${resenhas.length})</h2>${renderCards(resenhas, true)}</section>`
+      : ''
+  }
+  <footer>Gerado pelo Correio Elegante de Natal 2026</footer>
+  <script>
+    window.onload = () => setTimeout(() => window.print(), 300);
+  </script>
+</body>
+</html>`
+
+    const janela = window.open('', '_blank')
+    if (!janela) {
+      setErro('Permita pop-ups no navegador para abrir o PDF.')
+      return
+    }
+    janela.document.open()
+    janela.document.write(html)
+    janela.document.close()
+  }
+
   // Aba ativa: 'carta' | 'resenha' | 'escrever'
   const [aba, setAba] = useState('carta')
   const cartas = useMemo(
@@ -844,11 +940,22 @@ function Painel() {
           {/* Fila de cartas / resenhas */}
           <section className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xl font-bold">
-                {pessoaSelecionada
-                  ? `${aba === 'resenha' ? 'Resenhas' : 'Cartas'} para ${nomeDe(pessoaSelecionada)} (${cartasDaPessoa.length})`
-                  : `${aba === 'resenha' ? 'Todas as resenhas' : 'Todas as cartinhas'} (${cartas.length})`}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl font-bold">
+                  {pessoaSelecionada
+                    ? `${aba === 'resenha' ? 'Resenhas' : 'Cartas'} para ${nomeDe(pessoaSelecionada)} (${cartasDaPessoa.length})`
+                    : `${aba === 'resenha' ? 'Todas as resenhas' : 'Todas as cartinhas'} (${cartas.length})`}
+                </h2>
+                {pessoaSelecionada && (
+                  <button
+                    type="button"
+                    onClick={() => exportarAlbumIndividual(pessoaSelecionada)}
+                    className="botao bg-ouro px-3 py-1 text-xs font-extrabold text-noite"
+                  >
+                    <Download size={14} /> PDF de {nomeDe(pessoaSelecionada)}
+                  </button>
+                )}
+              </div>
 
               <div className="flex gap-1 text-sm">
                 <button
