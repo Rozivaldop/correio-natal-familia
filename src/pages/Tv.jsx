@@ -8,6 +8,13 @@ import Resenha from '../Resenha'
 // Senha exclusiva da TV (diferente da sua senha de admin)
 const SENHA_TV = '1234'
 
+// Lista de músicas (coloque os arquivos dentro da pasta public/)
+const PLAYLIST = [
+  '/natal1.mp3',
+  '/natal2.mp3',
+  '/natal3.mp3',
+]
+
 const buscarEstadoTv = () => supabase.from('tv_estado').select('*').eq('id', 1)
 const buscarCartasTv = () =>
   supabase
@@ -969,6 +976,7 @@ function TelaTv() {
 
   const audioCtx = useRef(null)
   const musicaAudio = useRef(null)
+  const faixaAtualRef = useRef(0)
   const telaAtualRef = useRef(estado.tela)
   const [audioAtivado, setAudioAtivado] = useState(false)
   const [reacoes, setReacoes] = useState([])
@@ -976,19 +984,29 @@ function TelaTv() {
 
   telaAtualRef.current = estado.tela
 
+  function iniciarPlayerPlaylist() {
+    if (musicaAudio.current) return musicaAudio.current
+    const audio = new Audio(PLAYLIST[faixaAtualRef.current])
+    audio.loop = false
+    audio.addEventListener('ended', () => {
+      faixaAtualRef.current = (faixaAtualRef.current + 1) % PLAYLIST.length
+      audio.src = PLAYLIST[faixaAtualRef.current]
+      audio.play().catch(() => {})
+    })
+    musicaAudio.current = audio
+    return audio
+  }
+
   function aplicarAudio(ligada, volumeBase, tela) {
-    if (!musicaAudio.current) {
-      musicaAudio.current = new Audio('/natal.mp3')
-      musicaAudio.current.loop = true
-    }
+    const audio = iniciarPlayerPlaylist()
     const base = Math.max(0, Math.min(1, Number(volumeBase ?? 0.25)))
     const reduzir = tela === 'ranking' || tela === 'carta'
-    musicaAudio.current.volume = reduzir ? base * 0.15 : base
+    audio.volume = reduzir ? base * 0.15 : base
 
     if (ligada) {
-      musicaAudio.current.play().catch(() => {})
+      audio.play().catch(() => {})
     } else {
-      musicaAudio.current.pause()
+      audio.pause()
     }
   }
 
