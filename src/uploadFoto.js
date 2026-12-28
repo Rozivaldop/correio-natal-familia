@@ -77,7 +77,7 @@ export async function enviarFotoParaSupabase(arquivo) {
   const nomeArquivo = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}.${extensao}`
 
   const { error } = await supabase.storage
-    .from('fotos') // <-- mantenha o mesmo nome do seu bucket no Supabase
+    .from('fotos-cartas')
     .upload(nomeArquivo, payload, {
       contentType,
       upsert: false,
@@ -87,6 +87,6 @@ export async function enviarFotoParaSupabase(arquivo) {
     throw new Error(`Erro no upload: ${error.message}`)
   }
 
-  const { data } = supabase.storage.from('fotos').getPublicUrl(nomeArquivo)
+  const { data } = supabase.storage.from('fotos-cartas').getPublicUrl(nomeArquivo)
   return data.publicUrl
 }
